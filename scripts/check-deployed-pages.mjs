@@ -19,7 +19,15 @@ const artifactTypes = new Map([
   ['.json', jsonType],
   ['.svg', /^image\/svg\+xml(?:;|$)/i],
 ]);
-const libraryRoute = 'lab/tables/resource-library/';
+const libraryRoute = `${pageRoutes.resourceLibrary.path.slice(1)}/`;
+const libraryQuery = `${libraryRoute}?q=Accessible`;
+const catalogRoute = `${pageRoutes.playground.path.slice(1)}/`;
+const catalogQuery = `${catalogRoute}?area=files`;
+const capabilityQuery = '?capability=product';
+const queriedDocuments = [
+  [libraryQuery, `${libraryRoute}index.html`],
+  [catalogQuery, `${catalogRoute}index.html`],
+];
 const caseStudyRoute = `${pageRoutes.playgroundCaseStudy.path.slice(1)}/`;
 const csvRoute = `${pageRoutes.resourceCsv.path.slice(1)}/`;
 const missingPage = 'portfolio-release-check-missing/';
@@ -45,9 +53,9 @@ function artifactFile(artifact, name) {
   return bytes;
 }
 
-async function requestFile(site, path, type) {
-  return fetch(new URL(path, site), {
-    redirect: 'error',
+async function requestFile(url, type, redirect = 'error') {
+  return fetch(url, {
+    redirect,
     cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
     headers: { Accept: type === htmlType ? 'text/html' : '*/*' },
@@ -55,7 +63,11 @@ async function requestFile(site, path, type) {
 }
 
 async function checkBytes(site, requestPath, expectedBytes, { status = 200, type } = {}) {
-  const response = await requestFile(site, requestPath, type);
+  const response = await requestFile(new URL(requestPath, site), type);
+  await checkResponseBytes(response, requestPath, expectedBytes, status, type);
+}
+
+async function checkResponseBytes(response, requestPath, expectedBytes, status, type) {
   expect(response.status, `Unexpected status for ${requestPath || '/'}`).toBe(status);
   if (type)
     expect(
@@ -65,6 +77,51 @@ async function checkBytes(site, requestPath, expectedBytes, { status = 200, type
   const actual = Buffer.from(await response.arrayBuffer());
   if (!actual.equals(expectedBytes)) {
     throw new Error(`Deployed bytes differ from the retained artifact at ${requestPath || '/'}.`);
+  }
+}
+
+async function checkPageAlias(canonical, expectedBytes, request = requestFile) {
+  if (canonical.pathname === '/' || !canonical.pathname.endsWith('/')) return;
+  const alias = new URL(canonical);
+  alias.pathname = alias.pathname.slice(0, -1);
+  const label = `${alias.pathname}${alias.search}`;
+  const response = await request(alias, htmlType, 'manual');
+  if (response.status === 200) {
+    await checkResponseBytes(response, label, expectedBytes, 200, htmlType);
+    return;
+  }
+
+  await response.body?.cancel();
+  if (![301, 302, 303, 307, 308].includes(response.status)) {
+    throw new Error(`Unexpected HTTP ${response.status} for Pages alias ${label}.`);
+  }
+  const location = response.headers.get('location');
+  if (!location || URL.parse(location, alias)?.href !== canonical.href) {
+    throw new Error(`Incorrect redirect for Pages alias ${label}. Expected ${canonical.href}.`);
+  }
+}
+
+async function requestBrowserAlias(page, url) {
+  // The browser context supplies its user agent. Inspect the redirect locally before any follow-up.
+  const response = await page.request.get(url.href, {
+    maxRedirects: 0,
+    timeout: 10_000,
+    headers: { Accept: 'text/html', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate' },
+  });
+  try {
+    const status = response.status();
+    const responseHeaders = response.headers();
+    const headers = new Headers();
+    for (const name of ['content-type', 'location']) {
+      const value = responseHeaders[name];
+      if (value !== undefined) headers.set(name, value);
+    }
+    return new Response(status === 200 ? await response.body() : null, {
+      status,
+      headers,
+    });
+  } finally {
+    await response.dispose();
   }
 }
 
@@ -94,6 +151,11 @@ async function checkBrowserResponses(responses, site, artifact, observed) {
       throw new Error(`Chromium received a response outside the approved site at ${url.origin}.`);
     }
     const path = url.pathname.slice(site.pathname.length);
+    if (path === reviewedEvidenceFile && !artifact.has(path)) {
+      expect(response.status(), 'Unexpected public evidence received by Chromium').toBe(404);
+      observed.add(path);
+      continue;
+    }
     const missing = path === missingPage;
     const name = missing ? '404.html' : !path || path.endsWith('/') ? `${path}index.html` : path;
     expect(response.status(), `Unexpected status received by Chromium for ${name}`).toBe(
@@ -106,7 +168,13 @@ async function checkBrowserResponses(responses, site, artifact, observed) {
   }
 }
 
-export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision, browser }) {
+export async function verifyDeployedPages({
+  siteUrl,
+  artifact,
+  expectedRevision,
+  browser,
+  expectCapabilityLinks = false,
+}) {
   const site = deployedBase(siteUrl);
   validatePagesRevision(expectedRevision);
   if (!expectedRevision) throw new Error('An approved revision is required.');
@@ -137,22 +205,43 @@ export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision,
   await checkBytes(site, 'release.json', manifest, { type: jsonType });
   for (const { path, bytes, status, type } of requests) {
     if (path !== 'release.json') await checkBytes(site, path, bytes, { status, type });
+    if (type === htmlType && status === 200) await checkPageAlias(new URL(path, site), bytes);
+  }
+  const releaseQueries = expectCapabilityLinks
+    ? [...queriedDocuments, [capabilityQuery, 'index.html']]
+    : queriedDocuments;
+  for (const [path, name] of releaseQueries) {
+    const bytes = artifactFile(artifact, name);
+    await checkBytes(site, path, bytes, { type: htmlType });
+    await checkPageAlias(new URL(path, site), bytes);
   }
 
   if (!artifact.has(reviewedEvidenceFile)) {
-    const missingEvidence = await requestFile(site, reviewedEvidenceFile);
+    const missingEvidence = await requestFile(new URL(reviewedEvidenceFile, site));
     expect(missingEvidence.status, 'Unexpected public evidence').toBe(404);
     await missingEvidence.body?.cancel();
   }
-  const missingAsset = await requestFile(site, 'assets/portfolio-release-check-missing.js');
+  const missingAsset = await requestFile(
+    new URL('assets/portfolio-release-check-missing.js', site),
+  );
   expect(missingAsset.status, 'Missing asset must return HTTP 404').toBe(404);
   await missingAsset.body?.cancel();
 
   const page = await browser.newPage({ serviceWorkers: 'block' });
+  const redirectedRequests = [];
   try {
+    for (const [path, name] of [
+      ...releaseQueries,
+      [caseStudyRoute, `${caseStudyRoute}index.html`],
+    ]) {
+      await checkPageAlias(new URL(path, site), artifactFile(artifact, name), (url) =>
+        requestBrowserAlias(page, url),
+      );
+    }
+
     const deniedRequests = [];
-    // Routing disables the HTTP cache without substituting responses for approved GETs.
-    await page.route('**/*', (route) => {
+    // Inspect the network response before Chromium can follow a redirect.
+    await page.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (
@@ -163,13 +252,25 @@ export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision,
         deniedRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
         return route.abort();
       }
-      return route.continue();
+      const headers = request.isNavigationRequest()
+        ? { ...request.headers(), 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' }
+        : request.headers();
+      const response = await route.fetch({ headers, maxRedirects: 0, timeout: 10_000 });
+      try {
+        if ([301, 302, 303, 307, 308].includes(response.status())) {
+          redirectedRequests.push(url.pathname);
+          return await route.abort('blockedbyclient');
+        }
+        await route.fulfill({ response });
+      } finally {
+        await response.dispose();
+      }
     });
     const responses = [];
     const observed = new Set();
     page.on('response', (response) => responses.push(response));
     const browserRevision = page.locator('meta[name="jl-release-revision"]');
-    const libraryUrl = new URL(libraryRoute + '?q=Accessible', site).href;
+    const libraryUrl = new URL(libraryQuery, site).href;
     await page.goto(libraryUrl);
     await expect(page).toHaveURL(libraryUrl);
     await expect(browserRevision).toHaveAttribute('content', expectedRevision);
@@ -197,6 +298,32 @@ export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision,
     await expect(page).toHaveURL(site.href);
     await expect(browserRevision).toHaveAttribute('content', expectedRevision);
     await checkBrowserResponses(responses, site, artifact, observed);
+
+    if (expectCapabilityLinks) {
+      const capabilityUrl = new URL(`${capabilityQuery}#gridline-heading`, site).href;
+      const explorer = page.getByRole('region', { name: 'Explore my work', exact: true });
+      const product = explorer.getByRole('button', { name: 'Product engineering', exact: true });
+      const panelHeading = explorer.getByRole('heading', {
+        name: 'Take ideas through to production',
+        exact: true,
+      });
+      const gridline = page.getByRole('heading', { name: 'Gridline Senior SDET', exact: true });
+      await page.goto(capabilityUrl);
+      await checkBrowserResponses(responses, site, artifact, observed);
+      await expect(page).toHaveURL(capabilityUrl);
+      await expect(product).toHaveAttribute('aria-pressed', 'true');
+      await expect(panelHeading).toBeVisible();
+      await expect(gridline).toBeFocused();
+      await page.reload();
+      await checkBrowserResponses(responses, site, artifact, observed);
+      await expect(page).toHaveURL(capabilityUrl);
+      await expect(product).toHaveAttribute('aria-pressed', 'true');
+      await expect(panelHeading).toBeVisible();
+      await expect(gridline).toBeFocused();
+      await page.goto(site.href);
+      await expect(page).toHaveURL(site.href);
+      await checkBrowserResponses(responses, site, artifact, observed);
+    }
 
     const caseStudyUrl = new URL(caseStudyRoute, site);
     const caseStudyHeading = page.getByRole('heading', {
@@ -235,8 +362,33 @@ export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision,
     await expect(page.getByLabel('Choose resource CSV')).toBeVisible();
     await checkBrowserResponses(responses, site, artifact, observed);
 
+    const catalogUrl = new URL(`${catalogQuery}#area-detail`, site);
+    const catalogAlias = new URL(catalogUrl);
+    catalogAlias.pathname = catalogAlias.pathname.slice(0, -1);
+    const filesArea = page.getByRole('region', { name: 'Uploads and downloads', exact: true });
+    const evidenceStatus = page
+      .getByRole('region', { name: 'Current test coverage' })
+      .getByRole('status');
+    await page.getByRole('link', { name: 'All playground exercises' }).press('Enter');
+    await expect(page).toHaveURL(catalogAlias.href);
+    await expect(filesArea).toBeFocused();
+    await expect(evidenceStatus).toBeVisible();
+    await expect(evidenceStatus).not.toHaveText('Checking for public results…', {
+      timeout: 10_000,
+    });
+    await checkBrowserResponses(responses, site, artifact, observed);
+    await page.goto(catalogUrl.href);
+    await expect(page).toHaveURL(catalogUrl.href);
+    await expect(filesArea).toBeFocused();
+    await expect(evidenceStatus).toBeVisible();
+    await expect(evidenceStatus).not.toHaveText('Checking for public results…', {
+      timeout: 10_000,
+    });
+    await checkBrowserResponses(responses, site, artifact, observed);
+
     for (const name of [
       'index.html',
+      `${catalogRoute}index.html`,
       `${libraryRoute}index.html`,
       `${caseStudyRoute}index.html`,
       `${csvRoute}index.html`,
@@ -244,10 +396,25 @@ export async function verifyDeployedPages({ siteUrl, artifact, expectedRevision,
       script,
       stylesheet,
       'data/resources-v1.json',
+      reviewedEvidenceFile,
+      ...(artifact.has(reviewedEvidenceFile) ? ['release.json'] : []),
     ]) {
       expect(observed.has(name), `Chromium did not receive ${name}`).toBe(true);
     }
     expect(deniedRequests, 'Chromium attempted a request outside the read-only check').toEqual([]);
+    expect(redirectedRequests, 'Unexpected redirect during canonical Chromium requests').toEqual(
+      [],
+    );
+  } catch (error) {
+    if (redirectedRequests.length > 0) {
+      throw new Error(
+        `Unexpected redirect during canonical Chromium request to ${redirectedRequests[0]}.`,
+        {
+          cause: error,
+        },
+      );
+    }
+    throw error;
   } finally {
     await page.close();
   }
@@ -259,6 +426,7 @@ async function run() {
       'site-url': { type: 'string' },
       'artifact-dir': { type: 'string' },
       'expect-revision': { type: 'string' },
+      'expect-capability-links': { type: 'boolean' },
     },
   });
   const siteUrl = values['site-url'];
@@ -272,7 +440,13 @@ async function run() {
   const artifact = await readPagesArtifact(resolve(directory));
   const browser = await chromium.launch();
   try {
-    await verifyDeployedPages({ siteUrl, artifact, expectedRevision, browser });
+    await verifyDeployedPages({
+      siteUrl,
+      artifact,
+      expectedRevision,
+      browser,
+      expectCapabilityLinks: values['expect-capability-links'],
+    });
     console.log(
       `Serving site matches all ${artifact.size} retained files for ${expectedRevision}.`,
     );

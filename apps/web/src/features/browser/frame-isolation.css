@@ -1,0 +1,36 @@
+.frame-isolation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.frame-isolation-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.frame-isolation-card h2 {
+  font: 400 26px/1.3 var(--font-serif);
+}
+
+.frame-isolation-card iframe {
+  width: 100%;
+  min-block-size: 11rem;
+  border: 1px solid var(--faint);
+  border-radius: 4px;
+}
+
+.frame-isolation-card button {
+  justify-self: start;
+}
+
+@media (max-width: 720px) {
+  .frame-isolation-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .frame-isolation-card {
+    padding: 16px;
+  }
+}

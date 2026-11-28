@@ -130,11 +130,22 @@ export function readReleaseRevision(value: unknown, base: string): string | null
   return value.revision;
 }
 
+export function nextEvidenceStatusChange(
+  evidence: ReviewedEvidence,
+  revision: string,
+  now: number,
+) {
+  const completed = Date.parse(evidence.completedAt);
+  if (now < completed) return completed;
+  const expiry = completed + evidenceLifetimeMs;
+  return evidence.revision === revision && now < expiry ? expiry : null;
+}
+
 export function evidenceStatus(evidence: ReviewedEvidence, revision: string, now: number) {
   const completed = Date.parse(evidence.completedAt);
   if (completed > now) return 'Run date unavailable';
   if (evidence.revision !== revision) return 'Run revision differs from this build';
-  if (now - completed >= evidenceLifetimeMs) return 'Run results are out of date';
+  if (now >= completed + evidenceLifetimeMs) return 'Run results are out of date';
   if (evidence.outcome === 'infrastructure-failure') return 'Run evidence is incomplete';
   if (evidence.lanes.some(({ failed }) => failed > 0)) return 'Checks failed';
   if (evidence.lanes.some(({ flaky }) => flaky > 0)) return 'Flaky checks reported';

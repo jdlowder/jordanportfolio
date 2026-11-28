@@ -3,21 +3,19 @@ import {
   evidenceLanes,
   evidenceStatus,
   maxEvidenceLength,
+  nextEvidenceStatusChange,
   parseReviewedEvidence,
   readReleaseRevision,
   reviewedEvidenceFile,
 } from './reviewed-evidence';
 import type { ReviewedEvidence } from './reviewed-evidence';
 
+type VerifiedRun = { releaseRevision: string; summary: ReviewedEvidence };
 type EvidenceView =
   | 'loading'
   | 'missing'
   | 'unavailable'
-  | {
-      releaseRevision: string;
-      summary: ReviewedEvidence;
-      status: ReturnType<typeof evidenceStatus>;
-    };
+  | (VerifiedRun & { status: ReturnType<typeof evidenceStatus> });
 
 const dateFormat = new Intl.DateTimeFormat('en-US', {
   dateStyle: 'medium',
@@ -25,6 +23,7 @@ const dateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 const evidenceLoadDeadline = 8_000;
+const evidenceClockCheckMs = 60_000;
 
 async function readJson(response: Response): Promise<unknown> {
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
@@ -35,7 +34,7 @@ async function readJson(response: Response): Promise<unknown> {
   return JSON.parse(body);
 }
 
-async function loadEvidence(signal: AbortSignal): Promise<EvidenceView> {
+async function loadEvidence(signal: AbortSignal): Promise<VerifiedRun | 'missing' | 'unavailable'> {
   const base = import.meta.env.BASE_URL;
   const options = { signal, cache: 'no-store', redirect: 'error' } as const;
   const response = await fetch(`${base}${reviewedEvidenceFile}`, options);
@@ -49,12 +48,48 @@ async function loadEvidence(signal: AbortSignal): Promise<EvidenceView> {
     .querySelector('meta[name="jl-release-revision"]')
     ?.getAttribute('content');
   if (!releaseRevision || htmlRevision !== releaseRevision) return 'unavailable';
-  return { releaseRevision, summary, status: evidenceStatus(summary, releaseRevision, Date.now()) };
+  return { releaseRevision, summary };
+}
+
+function watchEvidenceAge(run: VerifiedRun, onStatus: (view: EvidenceView) => void) {
+  const { summary, releaseRevision } = run;
+  let timer: number | undefined;
+  let previous: ReturnType<typeof evidenceStatus> | undefined;
+
+  function update() {
+    window.clearTimeout(timer);
+    const now = Date.now();
+    const status = evidenceStatus(summary, releaseRevision, now);
+    if (status !== previous) {
+      previous = status;
+      onStatus({ ...run, status });
+    }
+    const next = nextEvidenceStatusChange(summary, releaseRevision, now);
+    if (next !== null && document.visibilityState === 'visible') {
+      timer = window.setTimeout(update, Math.min(next - now, evidenceClockCheckMs));
+    }
+  }
+
+  function updateWhenVisible() {
+    if (document.visibilityState === 'visible') update();
+    else window.clearTimeout(timer);
+  }
+
+  document.addEventListener('visibilitychange', updateWhenVisible);
+  window.addEventListener('pageshow', updateWhenVisible);
+  update();
+
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener('visibilitychange', updateWhenVisible);
+    window.removeEventListener('pageshow', updateWhenVisible);
+  };
 }
 
 export function ExecutionEvidence() {
   const [view, setView] = useState<EvidenceView>('loading');
   useEffect(() => {
+    let stopWatching: (() => void) | undefined;
     const controller = new AbortController();
     const deadline = window.setTimeout(() => {
       controller.abort();
@@ -67,14 +102,19 @@ export function ExecutionEvidence() {
     void loadEvidence(controller.signal)
       .then(
         (result) => {
-          if (!controller.signal.aborted) setView(result);
+          if (controller.signal.aborted) return;
+          if (typeof result === 'string') setView(result);
+          else stopWatching = watchEvidenceAge(result, setView);
         },
         () => {
           if (!controller.signal.aborted) setView('unavailable');
         },
       )
       .finally(stop);
-    return stop;
+    return () => {
+      stop();
+      stopWatching?.();
+    };
   }, []);
 
   const summary = typeof view === 'object' ? view.summary : null;

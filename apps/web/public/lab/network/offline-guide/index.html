@@ -113,6 +113,8 @@
       const scope = new URL('./', location.href);
       const guideUrl = new URL('index.html', scope);
       const cacheName = `jl-offline-guide-v1:${scope.pathname}`;
+      const downloadTimeoutMs = 8000;
+      const maxGuideBytes = 32_000;
       const save = document.getElementById('save-guide');
       const clear = document.getElementById('clear-guide');
       const status = document.getElementById('guide-status');
@@ -134,20 +136,56 @@
         });
       }
 
-      async function saveGuide() {
-        const response = await fetch(guideUrl, { cache: 'no-store', redirect: 'error' });
-        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
-          throw new Error('Guide request failed');
+      async function downloadGuide() {
+        const controller = new AbortController();
+        const deadline = setTimeout(() => controller.abort(), downloadTimeoutMs);
+        let reader;
+        try {
+          const response = await fetch(guideUrl, {
+            cache: 'no-store',
+            redirect: 'error',
+            signal: controller.signal,
+          });
+          const mediaType = response.headers.get('content-type')?.split(';', 1)[0];
+          if (
+            response.status !== 200 ||
+            mediaType?.trim().toLowerCase() !== 'text/html' ||
+            !response.body
+          ) {
+            throw new Error('Guide request failed');
+          }
+
+          reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8', { fatal: true });
+          let bytesRead = 0;
+          let html = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytesRead += value.byteLength;
+            if (bytesRead > maxGuideBytes) throw new Error('Guide document is too large');
+            html += decoder.decode(value, { stream: true });
+          }
+          return { html: html + decoder.decode(), headers: new Headers(response.headers) };
+        } catch (error) {
+          controller.abort();
+          throw error;
+        } finally {
+          clearTimeout(deadline);
+          reader?.releaseLock();
         }
-        const html = await response.text();
+      }
+
+      async function saveGuide() {
+        const { html, headers } = await downloadGuide();
         const rootMarker = /^(<!doctype html>\s*<html lang="en" data-delivery=")live(">)/i;
-        if (html.length > 32_000 || !rootMarker.test(html)) {
+        const documentEnd = /<\/body>\s*<\/html>\s*$/i;
+        if (!rootMarker.test(html) || !documentEnd.test(html)) {
           throw new Error('Invalid guide document');
         }
         const registration = await navigator.serviceWorker.register('./worker.js', { scope: './' });
         await waitForActivation(registration);
         const cache = await caches.open(cacheName);
-        const headers = new Headers(response.headers);
         for (const name of [
           'Content-Encoding',
           'Content-Length',

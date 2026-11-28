@@ -93,6 +93,12 @@ export const pageRoutes = {
     description:
       'Explore a synthetic inventory through a virtualized list, item jumps, and an equivalent paged view.',
   },
+  workshopAttendance: {
+    path: '/lab/tables/workshop-attendance',
+    title: 'Workshop attendance',
+    description:
+      'Filter synthetic workshop sessions by calendar date, reconcile totals by track, and download the report as CSV.',
+  },
   resourcePacks: {
     path: '/lab/network/resource-packs',
     title: 'Resource packs',
@@ -128,6 +134,11 @@ export const pageRoutes = {
     title: 'Saved kit list',
     description:
       'Practice IndexedDB persistence, transaction recovery, and context isolation with a synthetic kit list.',
+  },
+  frameIsolation: {
+    path: '/lab/browser/frame-isolation',
+    title: 'Frame isolation',
+    description: 'Practice scoped frame locators and independent resets with sandboxed checklists.',
   },
   cookiePreferences: {
     path: '/lab/browser/cookie-preferences',

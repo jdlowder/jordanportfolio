@@ -25,6 +25,9 @@ test('WORKSHOP-01 catalog link opens the exercise with its blank dependent field
   await expect(page).toHaveTitle('Jordan Lowder — Workshop signup');
   await expect(page.getByRole('heading', { name: 'Workshop signup' })).toBeFocused();
   await expect(track(page)).toHaveValue('');
+  await expect(track(page)).toHaveAttribute('aria-required', 'true');
+  await expect(track(page).and(page.locator(':invalid'))).toHaveCount(0);
+  await expect(track(page)).not.toHaveAttribute('aria-invalid');
   await expect(topic(page)).toBeDisabled();
 });
 
@@ -81,6 +84,11 @@ test('WORKSHOP-04 missing track focuses the first invalid field and preserves no
   await expect(track(page)).toHaveAccessibleDescription('Choose a workshop track.');
   await expect(topic(page)).toBeDisabled();
   await expect(notes(page)).toHaveValue('Explore a missing track');
+
+  await reset(page).press('Enter');
+  await expect(track(page)).toBeFocused();
+  await expect(track(page)).not.toHaveAttribute('aria-invalid');
+  await expect(track(page)).toHaveAccessibleDescription('');
 });
 
 test('WORKSHOP-05 typing an exact label requires explicit selection before submission', async ({
@@ -240,6 +248,8 @@ test('WORKSHOP-11 reset clears the local entry and result, restores focus, and r
   await reset(page).press('Enter');
   await expect(track(page)).toHaveValue('');
   await expect(track(page)).toBeFocused();
+  await expect(track(page).and(page.locator(':invalid'))).toHaveCount(0);
+  await expect(track(page)).not.toHaveAttribute('aria-invalid');
   await expect(topic(page)).toBeDisabled();
   await expect(topic(page)).toHaveValue('');
   await expect(notes(page)).toHaveValue('');

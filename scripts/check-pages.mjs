@@ -159,8 +159,15 @@ async function checkBuild(page, site, files) {
   await page.getByRole('link', { name: 'View experience' }).click();
   await expect(page).toHaveURL(url('#experience-heading'));
 
-  await page.goto(url('#ai-workflows-heading'));
+  const aiCapabilityUrl = url('?capability=ai#ai-workflows-heading');
+  await page.goto(aiCapabilityUrl);
   await page.reload();
+  await expect(page).toHaveURL(aiCapabilityUrl);
+  const explorer = page.getByRole('region', { name: 'Explore my work' });
+  await expect(explorer.getByRole('button', { name: 'Applied AI' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   const aiHeading = page.getByRole('heading', {
     name: 'From engineering context to useful action',
   });
@@ -259,6 +266,18 @@ async function checkBuild(page, site, files) {
   await expect(popup.getByRole('heading', { name: 'Accessible forms', exact: true })).toBeVisible();
   await popup.close();
 
+  const isolationPath = 'lab/browser/frame-isolation/';
+  expect((await page.goto(url(isolationPath))).status()).toBe(200);
+  await page.reload();
+  await expect(page).toHaveTitle('Jordan Lowder — Frame isolation');
+  const isolatedDraft = page.getByTitle('Draft review frame', { exact: true });
+  const isolatedFinal = page.getByTitle('Final review frame', { exact: true });
+  await expect(isolatedDraft).toHaveAttribute('sandbox', '');
+  await isolatedDraft.contentFrame().getByRole('checkbox', { name: 'Mark reviewed' }).check();
+  await expect(
+    isolatedFinal.contentFrame().getByRole('checkbox', { name: 'Mark reviewed' }),
+  ).not.toBeChecked();
+
   const snapshotPath = 'lab/network/offline-resource-snapshot/';
   expect((await page.goto(url(snapshotPath))).status()).toBe(200);
   await page.getByRole('button', { name: 'Refresh resources' }).click();
@@ -307,14 +326,34 @@ async function checkBuild(page, site, files) {
     const document = await page.reload();
     expect(document.fromServiceWorker()).toBe(true);
     await expect(page.getByText('Source: Saved offline document')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove offline copy' }).click();
+    await expect(page.getByRole('status')).toHaveText('Offline copy removed.');
+    const recovery = await page.reload();
+    expect(recovery.status()).toBe(503);
+    expect(recovery.fromServiceWorker()).toBe(true);
+    await expect(
+      page.getByRole('heading', { name: 'Offline workshop guide unavailable' }),
+    ).toBeVisible();
   } finally {
     await page.context().setOffline(false);
   }
+  await page.getByRole('link', { name: 'Try again', exact: true }).press('Enter');
+  await expect(page).toHaveURL(guideUrl);
+  await expect(page.getByText('Source: Network document')).toBeVisible();
   await page.getByRole('link', { name: 'Back to the playground', exact: true }).press('Enter');
   await expect(page).toHaveURL(url('lab/?area=network#area-detail'));
   await expect(
     page.getByRole('region', { name: 'Async and network behavior', exact: true }),
   ).toBeFocused();
+
+  const attendanceRoute = `${pageRoutes.workshopAttendance.path.slice(1)}/`;
+  const attendanceUrl = url(`${attendanceRoute}?from=2028-02-29&through=2028-02-29`);
+  await page.goto(attendanceUrl);
+  await expect(page.getByRole('heading', { name: 'Workshop attendance' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('2 sessions · 27 of 32 seats filled.');
+  await page.reload();
+  await expect(page).toHaveURL(attendanceUrl);
+  await expect(page.getByRole('status')).toHaveText('2 sessions · 27 of 32 seats filled.');
 
   const missingAsset = await page.request.get(url('assets/nonexistent.js'));
   expect(missingAsset.status()).toBe(404);

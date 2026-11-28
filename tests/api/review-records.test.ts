@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, rmdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,12 +10,16 @@ import { migrateReviewDatabase, seedReviewDatabase } from '../../apps/api/src/re
 
 const recordsPath = '/api/review-records';
 const seededRecords = [
-  { id: 'REV-101', title: 'Account form', status: 'needs-review' },
-  { id: 'REV-102', title: 'Resource table', status: 'ready' },
-  { id: 'REV-103', title: 'Workshop signup', status: 'ready' },
+  { id: 'REV-101', title: 'Account form', status: 'needs-review', version: 1 },
+  { id: 'REV-102', title: 'Resource table', status: 'ready', version: 1 },
+  { id: 'REV-103', title: 'Workshop signup', status: 'ready', version: 1 },
 ];
 
-async function isolatedReviewServer(context: TestContext, prepare = seedReviewDatabase) {
+async function isolatedReviewServer(
+  context: TestContext,
+  prepare = seedReviewDatabase,
+  initialize = migrateReviewDatabase,
+) {
   const directory = mkdtempSync(join(tmpdir(), 'portfolio-review-api-'));
   const path = join(directory, 'review.sqlite');
   const fixture: { app?: ReturnType<typeof createReviewApp>; client?: APIRequestContext } = {};
@@ -31,7 +35,7 @@ async function isolatedReviewServer(context: TestContext, prepare = seedReviewDa
       }
     }
   });
-  migrateReviewDatabase(path);
+  initialize(path);
   prepare(path);
   fixture.app = createReviewApp(path);
   const baseURL = await fixture.app.listen({ host: '127.0.0.1', port: 0 });
@@ -53,7 +57,7 @@ test('the review endpoint returns the requested record', async (context) => {
   assert.equal(response.status(), 200);
   assert.deepEqual(await response.json(), {
     synthetic: true,
-    record: { id: 'REV-102', title: 'Resource table', status: 'ready' },
+    record: { id: 'REV-102', title: 'Resource table', status: 'ready', version: 1 },
   });
 });
 
@@ -112,7 +116,113 @@ test('two live API instances read their own databases and repeated setup preserv
   assert.equal(originalResponse.status(), 200);
   assert.deepEqual(await customResponse.json(), {
     synthetic: true,
-    record: { id: 'REV-101', title: 'Isolated account review', status: 'needs-review' },
+    record: { id: 'REV-101', title: 'Isolated account review', status: 'needs-review', version: 1 },
   });
   assert.deepEqual(await originalResponse.json(), { synthetic: true, record: seededRecords[0] });
+});
+
+test('version migration preserves an existing row and its status', async (context) => {
+  const client = await isolatedReviewServer(context, seedReviewDatabase, (path) => {
+    const original = new DatabaseSync(path);
+    try {
+      original.exec(
+        readFileSync(
+          new URL('../../apps/api/migrations/001-review-records.sql', import.meta.url),
+          'utf8',
+        ),
+      );
+      original.exec('PRAGMA user_version = 1');
+      original.exec(
+        "INSERT INTO review_records VALUES ('REV-101', 'Existing account form', 'ready')",
+      );
+    } finally {
+      original.close();
+    }
+    migrateReviewDatabase(path);
+  });
+  const result = await client.get(`${recordsPath}/REV-101`);
+  assert.equal(result.status(), 200);
+  assert.deepEqual(await result.json(), {
+    synthetic: true,
+    record: { id: 'REV-101', title: 'Existing account form', status: 'ready', version: 1 },
+  });
+});
+
+test('a status edit persists and setup preserves its incremented version', async (context) => {
+  let databasePath = '';
+  const client = await isolatedReviewServer(context, (path) => {
+    seedReviewDatabase(path);
+    databasePath = path;
+  });
+  const isolated = await isolatedReviewServer(context);
+  const url = `${recordsPath}/REV-101`;
+  const saved = await client.patch(url, { data: { status: 'ready', version: 1 } });
+  assert.equal(saved.status(), 200);
+  const expected = {
+    synthetic: true,
+    record: { id: 'REV-101', title: 'Account form', status: 'ready', version: 2 },
+  };
+  assert.deepEqual(await saved.json(), expected);
+  migrateReviewDatabase(databasePath);
+  seedReviewDatabase(databasePath);
+  assert.deepEqual(await (await client.get(url)).json(), expected);
+  assert.deepEqual(await (await isolated.get(url)).json(), {
+    synthetic: true,
+    record: seededRecords[0],
+  });
+});
+
+test('concurrent edits at one version have exactly one winner and conflict with the saved row', async (context) => {
+  const client = await isolatedReviewServer(context);
+  const url = `${recordsPath}/REV-101`;
+  const responses = await Promise.all([
+    client.patch(url, { data: { status: 'ready', version: 1 } }),
+    client.patch(url, { data: { status: 'needs-review', version: 1 } }),
+  ]);
+  const [first, second] = responses;
+  assert.deepEqual(responses.map((response) => response.status()).sort(), [200, 409]);
+  const winningStatus = first.status() === 200 ? 'ready' : 'needs-review';
+  const expected = {
+    synthetic: true,
+    record: { id: 'REV-101', title: 'Account form', status: winningStatus, version: 2 },
+  };
+  assert.deepEqual(await first.json(), expected);
+  assert.deepEqual(await second.json(), expected);
+  assert.deepEqual(await (await client.get(url)).json(), expected);
+});
+
+test('invalid data and unknown record IDs cannot change the collection', async (context) => {
+  const client = await isolatedReviewServer(context);
+  const data = { status: 'ready', version: 1 };
+  const invalid = await client.patch(`${recordsPath}/REV-101`, {
+    data: { ...data, title: 'Edited title' },
+  });
+  const invalidVersion = await client.patch(`${recordsPath}/REV-101`, {
+    data: { ...data, version: '1' },
+  });
+  const unknown = await client.patch(`${recordsPath}/REV-999`, { data });
+  assert.equal(invalid.status(), 400);
+  assert.equal(invalidVersion.status(), 400);
+  assert.equal(unknown.status(), 404);
+  assert.deepEqual(await (await client.get(recordsPath)).json(), {
+    synthetic: true,
+    records: seededRecords,
+  });
+});
+
+test('the local edit route rejects mismatched origins and non-JSON writes', async (context) => {
+  const client = await isolatedReviewServer(context);
+  const url = `${recordsPath}/REV-101`;
+  const data = { status: 'ready', version: 1 };
+  const foreign = await client.patch(url, { headers: { Origin: 'https://example.test' }, data });
+  const text = await client.patch(url, {
+    headers: { 'Content-Type': 'text/plain' },
+    data: JSON.stringify(data),
+  });
+  assert.equal(foreign.status(), 403);
+  assert.equal(text.status(), 415);
+  assert.deepEqual(await (await client.get(url)).json(), {
+    synthetic: true,
+    record: seededRecords[0],
+  });
 });

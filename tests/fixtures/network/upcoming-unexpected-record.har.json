@@ -6,7 +6,7 @@
       {
         "request": {
           "method": "GET",
-          "url": "http://127.0.0.1:4175/data/resource-packs/upcoming-v1.json",
+          "url": "http://preview.invalid/data/resource-packs/upcoming-v1.json",
           "headers": []
         },
         "response": {

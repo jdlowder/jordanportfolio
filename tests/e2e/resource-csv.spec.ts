@@ -1,5 +1,5 @@
 import { catalogAreaButton } from '../fixtures/catalog';
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile, utimes } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { scanAccessibility } from '../fixtures/accessibility';
 import { expect, test } from '@playwright/test';
@@ -114,13 +114,18 @@ test('FILE-04 sample download contains the documented two records and imports wi
 
 test('FILE-05 native file chooser parses a real fixture with commas quotes newlines and Unicode @critical', async ({
   page,
-}) => {
+}, testInfo) => {
+  const chooserFile = testInfo.outputPath('resources-valid.csv');
+  await copyFile(validFile, chooserFile);
+  // Windows WebKit can reject an unchanged file with a whole-second ZIP timestamp.
+  const modifiedAt = new Date('2026-11-28T07:00:00.123Z');
+  await utimes(chooserFile, modifiedAt, modifiedAt);
   await page.goto(csvRoute);
   const pending = page.waitForEvent('filechooser');
   await input(page).click();
   const chooser = await pending;
   expect(chooser.isMultiple()).toBe(false);
-  await chooser.setFiles(validFile);
+  await chooser.setFiles(chooserFile);
   await expect(preview(page).getByRole('rowheader')).toHaveText(['R-201', 'R-202', 'R-203']);
   await expect(preview(page).getByRole('cell')).toHaveText([
     'Keyboard, focus',
@@ -350,21 +355,28 @@ test('FILE-14 invalid replacement removes the old preview and corrected replacem
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('FILE-15 reset clears selection and result, restores focus, and allows the same file again', async ({
+test('FILE-15 reset reuses the live status, clears the file, and restores chooser focus @critical', async ({
   page,
 }) => {
+  const contents = await readFile(validFile, 'utf8');
   await page.goto(csvRoute);
-  await input(page).setInputFiles(validFile);
+  const status = page.getByRole('status');
+  await expect(status).toBeEmpty();
+  const initialStatus = await status.elementHandle();
+  await upload(page, contents, 'resources-valid.csv');
   await expect(preview(page)).toBeVisible();
+  await expect(status).toHaveText('3 records · 80 minutes total · Preview only');
+  expect(await status.evaluate((region, initial) => region === initial, initialStatus)).toBe(true);
   await page.getByRole('button', { name: 'Reset file' }).click();
   await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveValue('');
   await expect(preview(page)).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'cleared' })).toHaveText(
-    'File selection and preview cleared.',
-  );
-  await input(page).setInputFiles(validFile);
+  await expect(status).toHaveText('File selection and preview cleared.');
+  expect(await status.evaluate((region, initial) => region === initial, initialStatus)).toBe(true);
+  await upload(page, contents, 'resources-valid.csv');
   await expect(preview(page).getByRole('rowheader')).toHaveText(['R-201', 'R-202', 'R-203']);
+  await expect(status).toHaveText('3 records · 80 minutes total · Preview only');
+  await initialStatus.dispose();
 });
 
 test('FILE-16 reset clears rejected state without changing theme or another tab preview', async ({

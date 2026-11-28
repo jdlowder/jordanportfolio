@@ -9,12 +9,16 @@ function needsFormulaPrefix(title: string): boolean {
 }
 
 export function serializeResourceCsv(resources: readonly Resource[]): string {
-  const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
   const rows = resources.map((row) => {
     const risky = needsFormulaPrefix(row.title);
     return [row.id, risky ? `'${row.title}` : row.title, row.category, String(row.minutes)];
   });
-  return [columns, ...rows].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n';
+  return serializeCsv([columns, ...rows]);
+}
+
+export function serializeCsv(rows: readonly (readonly string[])[]): string {
+  const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
+  return rows.map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n';
 }
 
 // Bounded CSV state machine: quoted cells can contain record separators, so splitting lines

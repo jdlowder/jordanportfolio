@@ -152,7 +152,7 @@ export function WorkshopSignupPage() {
             <select
               id="workshop-track"
               ref={trackInput}
-              required
+              aria-required="true"
               value={trackId}
               aria-invalid={trackError || undefined}
               aria-describedby={trackError ? 'workshop-track-error' : undefined}

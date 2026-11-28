@@ -23,6 +23,10 @@ test('DATE-01 the catalog opens the native date exercise and focuses its heading
   await expect(departure(page)).toHaveAttribute('type', 'date');
   await expect(arrival(page)).toHaveValue('');
   await expect(departure(page)).toHaveValue('');
+  await expect(arrival(page)).toHaveAttribute('aria-required', 'true');
+  await expect(departure(page)).toHaveAttribute('aria-required', 'true');
+  await expect(arrival(page).and(page.locator(':invalid'))).toHaveCount(0);
+  await expect(departure(page).and(page.locator(':invalid'))).toHaveCount(0);
 });
 
 test.describe('date-only calculations outside UTC', () => {
@@ -36,7 +40,9 @@ test.describe('date-only calculations outside UTC', () => {
     await expect(departure(page)).toHaveAttribute('max', '2028-03-04');
     await departure(page).fill('2028-03-02');
     await confirm(page).press('Enter');
-    await expect(range(page).getByRole('status')).toContainText('3 nights confirmed.');
+    await expect(range(page).getByRole('status')).toHaveText(
+      '3 nights confirmed. Arrival Feb 28, 2028. Departure Mar 2, 2028.',
+    );
     await expect(range(page).getByRole('definition')).toHaveText(['Feb 28, 2028', 'Mar 2, 2028']);
     await expect(range(page).getByText('Feb 28, 2028', { exact: true })).toHaveAttribute(
       'datetime',
@@ -87,7 +93,7 @@ test('DATE-04 changing arrival updates bounds without replacing the last confirm
 
   await departure(page).fill('2028-03-01');
   await confirm(page).press('Enter');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(departure(page)).toHaveAttribute('aria-invalid', 'false');
   await expect(range(page).getByRole('status')).toContainText('5 nights confirmed.');
   await expect(range(page).getByRole('definition')).toHaveText(['Feb 25, 2028', 'Mar 1, 2028']);
 });
@@ -140,13 +146,27 @@ test('DATE-06 reset clears the invalid state before returning focus @critical', 
   await expect(field).toHaveAttribute('data-reset-focus', '|false|arrival-hint');
 });
 
+test('DATE-07 submitting from Arrival exposes the correction when focus stays put', async ({
+  page,
+}) => {
+  await page.goto(path);
+  await arrival(page).press('Enter');
+  await expect(arrival(page)).toBeFocused();
+  await expect(arrival(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Choose an arrival date from February 25 through March 4, 2028.',
+  );
+});
+
 test('DATE-AXE a departure error is accessible in dark mode at 320px @a11y', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(path);
   await arrival(page).fill('2028-02-29');
   await confirm(page).press('Enter');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(departure(page)).toHaveAccessibleDescription(
+    'Choose a departure date from Mar 1, 2028 through Mar 5, 2028.',
+  );
   const result = await scanAccessibility(page, { bestPractice: true });
   expect(result.violations).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -11,6 +11,10 @@ export default defineConfig(({ command, isPreview, mode }) => ({
   build: { sourcemap: false },
   server:
     command === 'serve' && !isPreview && mode === 'local-api'
-      ? { proxy: { [localReviewProxyPath]: 'http://127.0.0.1:4186' } }
+      ? {
+          proxy: {
+            [localReviewProxyPath]: { target: 'http://127.0.0.1:4186', changeOrigin: false },
+          },
+        }
       : undefined,
 }));

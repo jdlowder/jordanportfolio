@@ -36,10 +36,13 @@ async function stampEvidenceDocument(page: Page, documentRevision: string) {
 async function provideEvidence(
   page: Page,
   data: object,
-  releaseRevision = revision,
-  documentRevision = releaseRevision,
+  {
+    releaseRevision = revision,
+    documentRevision = releaseRevision,
+    fixedClock = true,
+  }: { releaseRevision?: string; documentRevision?: string; fixedClock?: boolean } = {},
 ) {
-  await page.clock.setFixedTime(observedAt);
+  if (fixedClock) await page.clock.setFixedTime(observedAt);
   await stampEvidenceDocument(page, documentRevision);
   await page.route('**/reviewed-evidence.json', (route) => route.fulfill({ json: data }));
   await page.route('**/release.json', (route) =>
@@ -70,7 +73,7 @@ test('matching run evidence exposes the exact release, counts and attempt link',
 test('evidence from a different build remains visible without a passing status @critical', async ({
   page,
 }) => {
-  await provideEvidence(page, fixture, otherRevision);
+  await provideEvidence(page, fixture, { releaseRevision: otherRevision });
   await page.goto('/lab');
   const panel = evidencePanel(page);
   await expect(panel.getByRole('status')).toHaveText('Run revision differs from this build');
@@ -81,7 +84,7 @@ test('evidence from a different build remains visible without a passing status @
 test('two matching stale sidecars cannot claim a pass for a different document revision', async ({
   page,
 }) => {
-  await provideEvidence(page, fixture, revision, otherRevision);
+  await provideEvidence(page, fixture, { documentRevision: otherRevision });
   await page.goto('/lab');
   const panel = evidencePanel(page);
   await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
@@ -96,6 +99,65 @@ test('evidence at the age limit is marked out of date', async ({ page }) => {
   });
   await page.goto('/lab');
   await expect(evidencePanel(page).getByRole('status')).toHaveText('Run results are out of date');
+});
+
+test('an open evidence panel expires at the age boundary without losing provenance @critical', async ({
+  page,
+}) => {
+  const expiry = new Date('2026-12-09T18:01:00.000Z');
+  await page.clock.install({ time: new Date(expiry.valueOf() - 60_000) });
+  await page.clock.pauseAt(new Date(expiry.valueOf() - 1000));
+  await provideEvidence(page, fixture, { fixedClock: false });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+  await page.clock.runFor(999);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+
+  await page.clock.runFor(1);
+  await expect(panel.getByRole('status')).toHaveText('Run results are out of date');
+  await expect(panel.getByText('24 passed · 0 failed · 0 flaky · 0 skipped')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveAttribute(
+    'href',
+    'https://github.com/synthetic-owner/example-portfolio/actions/runs/12345/attempts/2',
+  );
+});
+
+test('returning to the visible evidence document checks elapsed time before its timer fires', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(observedAt.valueOf() - 60_000) });
+  await page.clock.pauseAt(observedAt);
+  await provideEvidence(page, fixture, { fixedClock: false });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+
+  // Jump the wall clock without executing timers, then simulate returning to the document.
+  await page.clock.setSystemTime(new Date('2026-12-09T18:01:00.000Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(panel.getByRole('status')).toHaveText('Run results are out of date');
+});
+
+test('a foreground clock jump is detected within one minute without refetching evidence', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(observedAt.valueOf() - 60_000) });
+  await page.clock.pauseAt(observedAt);
+  await provideEvidence(page, fixture, { fixedClock: false });
+  const evidenceRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/reviewed-evidence.json' || path === '/release.json') evidenceRequests.push(path);
+  });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+
+  await page.clock.setSystemTime(new Date('2026-12-09T18:01:00.000Z'));
+  await page.clock.runFor(60_000);
+  await expect(panel.getByRole('status')).toHaveText('Run results are out of date');
+  expect(evidenceRequests).toEqual(['/reviewed-evidence.json', '/release.json']);
 });
 
 for (const [name, lane, status] of [

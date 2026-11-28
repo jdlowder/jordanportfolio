@@ -1,14 +1,15 @@
 import { catalogAreaButton, workingExerciseLink } from '../fixtures/catalog';
 import { once } from 'node:events';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { scanAccessibility } from '../fixtures/accessibility';
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const exercise = '/lab/network/resource-packs';
 const assetPath = (pack: string) => `/data/resource-packs/${pack}-v1.json`;
-const upcomingHar = fileURLToPath(
-  new URL('../fixtures/network/upcoming-unexpected-record.har.json', import.meta.url),
+const upcomingHar = new URL(
+  '../fixtures/network/upcoming-unexpected-record.har.json',
+  import.meta.url,
 );
 const picker = (page: Page) => page.getByRole('combobox', { name: 'Resource pack' });
 const simulation = (page: Page) =>
@@ -457,10 +458,21 @@ test('PACK-12 going offline hides stale results and the selected pack can recove
 
 test('PACK-13 rejects unexpected Upcoming rows replayed from HAR and retries the real file @fault', async ({
   page,
-}) => {
+}, testInfo) => {
   await page.goto(exercise);
-  await page.routeFromHAR(upcomingHar, {
-    url: new URL(assetPath('upcoming'), page.url()).href,
+  const upcomingPath = assetPath('upcoming');
+  const upcomingUrl = new URL(upcomingPath, page.url()).href;
+  const replayFile = testInfo.outputPath('upcoming.har');
+  const recording = await readFile(upcomingHar, 'utf8');
+  await writeFile(
+    replayFile,
+    recording.replace(
+      JSON.stringify(`http://preview.invalid${upcomingPath}`),
+      JSON.stringify(upcomingUrl),
+    ),
+  );
+  await page.routeFromHAR(replayFile, {
+    url: upcomingUrl,
     notFound: 'abort',
   });
 

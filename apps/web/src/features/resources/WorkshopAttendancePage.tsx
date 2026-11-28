@@ -1,0 +1,203 @@
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { catalogAreaReturnPath } from '../../content/playground-areas';
+import { CsvDownload } from './CsvDownload';
+import {
+  fullAttendanceRange,
+  isReportDay,
+  readAttendanceRange,
+  reportAttendance,
+  writeAttendanceRange,
+  type AttendanceRange,
+} from './workshop-attendance';
+import '../../styles/resources.css';
+import '../../styles/forms.css';
+
+const dateWindow = 'February 28 through March 3, 2028';
+type DateIssue = { field: 'from' | 'through'; message: string; announce: boolean };
+
+function AttendanceFilters({
+  range,
+  onApply,
+}: {
+  range: AttendanceRange;
+  onApply: (next: AttendanceRange) => void;
+}) {
+  const [issue, setIssue] = useState<DateIssue | null>(null);
+  const startInput = useRef<HTMLInputElement>(null);
+  const endInput = useRef<HTMLInputElement>(null);
+
+  useLayoutEffect(() => {
+    if (issue) (issue.field === 'from' ? startInput : endInput).current?.focus();
+  }, [issue]);
+
+  function showIssue(field: DateIssue['field'], message: string) {
+    const input = field === 'from' ? startInput.current : endInput.current;
+    setIssue({ field, message, announce: input === document.activeElement });
+  }
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const from = String(data.get('from') ?? '');
+    const through = String(data.get('through') ?? '');
+    if (!isReportDay(from)) return showIssue('from', `Choose a start date from ${dateWindow}.`);
+    if (!isReportDay(through))
+      return showIssue('through', `Choose an end date from ${dateWindow}.`);
+    if (through < from)
+      return showIssue('through', 'Choose an end date on or after the start date.');
+    setIssue(null);
+    onApply({ from, through });
+  }
+
+  const fields = [
+    { name: 'from', label: 'Start date', ref: startInput },
+    { name: 'through', label: 'End date', ref: endInput },
+  ] as const;
+  return (
+    <>
+      <p id="attendance-date-hint">Choose both dates from {dateWindow}. Both endpoints count.</p>
+      <form
+        className="resource-filters attendance-filters"
+        aria-label="Attendance report dates"
+        noValidate
+        onChange={() => setIssue(null)}
+        onSubmit={apply}
+        onReset={() => {
+          setIssue(null);
+          onApply(fullAttendanceRange);
+        }}
+      >
+        {fields.map(({ name, label, ref }) => (
+          <div key={name}>
+            <label htmlFor={`attendance-${name}`}>{label}</label>
+            <input
+              id={`attendance-${name}`}
+              name={name}
+              type="date"
+              ref={ref}
+              min={fullAttendanceRange.from}
+              max={fullAttendanceRange.through}
+              defaultValue={range[name]}
+              aria-required="true"
+              aria-invalid={issue?.field === name || undefined}
+              aria-describedby={
+                issue?.field === name
+                  ? 'attendance-date-error attendance-date-hint'
+                  : 'attendance-date-hint'
+              }
+            />
+            {issue?.field === name && (
+              <p
+                className="field-error"
+                id="attendance-date-error"
+                role={issue.announce ? 'alert' : undefined}
+              >
+                {issue.message}
+              </p>
+            )}
+          </div>
+        ))}
+        <button className="button button-primary" type="submit">
+          Apply dates
+        </button>
+        <button className="button button-secondary" type="reset">
+          Reset dates
+        </button>
+      </form>
+    </>
+  );
+}
+
+export function WorkshopAttendancePage() {
+  const [params, setParams] = useSearchParams();
+  const range = readAttendanceRange(params);
+  const canonical = writeAttendanceRange(range);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const { rows, totals, csv } = reportAttendance(range);
+
+  useEffect(() => {
+    if (params.toString() !== canonical) setParams(canonical, { replace: true });
+  }, [canonical, params, setParams]);
+
+  function applyRange(next: AttendanceRange) {
+    const query = writeAttendanceRange(next);
+    if (query !== canonical) setParams(query);
+    resultHeading.current?.focus();
+  }
+
+  return (
+    <section className="resource-exercise" aria-labelledby="page-heading">
+      <Link className="text-link" to={catalogAreaReturnPath('tables')}>
+        Back to the playground
+      </Link>
+      <header className="resource-header">
+        <h1 id="page-heading" tabIndex={-1}>
+          Workshop attendance
+        </h1>
+        <p>
+          Compare attended seats across synthetic workshop sessions and export the applied report.
+        </p>
+      </header>
+      <AttendanceFilters key={canonical} range={range} onApply={applyRange} />
+      <section className="attendance-results" aria-labelledby="attendance-results">
+        <h2 id="attendance-results" ref={resultHeading} tabIndex={-1}>
+          Report results
+        </h2>
+        <p>
+          Applied dates <time>{range.from}</time> through <time>{range.through}</time>
+        </p>
+        <p className="attendance-summary" role="status">
+          {totals.sessions
+            ? `${totals.sessions} ${totals.sessions === 1 ? 'session' : 'sessions'} · ${totals.attended} of ${totals.seats} seats filled.`
+            : 'No sessions in this range.'}
+        </p>
+        {rows.length > 0 && (
+          <div
+            className="resource-table-scroll attendance-table"
+            role="region"
+            aria-label="Attendance table scroll area"
+            tabIndex={0}
+          >
+            <table>
+              <caption>Attendance by track</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Track</th>
+                  <th scope="col">Sessions</th>
+                  <th scope="col">Attended</th>
+                  <th scope="col">Seats</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.track}>
+                    <th scope="row">{row.track}</th>
+                    <td>{row.sessions}</td>
+                    <td>{row.attended}</td>
+                    <td>{row.seats}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">All tracks</th>
+                  <td>{totals.sessions}</td>
+                  <td>{totals.attended}</td>
+                  <td>{totals.seats}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        <div className="csv-export">
+          <CsvDownload
+            text={csv}
+            filename="synthetic-workshop-attendance.csv"
+            label="Download attendance CSV"
+          />
+        </div>
+      </section>
+    </section>
+  );
+}

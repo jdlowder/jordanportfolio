@@ -195,6 +195,31 @@
   color: var(--muted);
   font-size: 14px;
 }
+.local-review-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.local-review-workspace .local-review-list {
+  margin-block: 0;
+}
+.local-review-workspace .local-review-list button {
+  justify-self: start;
+}
+.local-review-workspace .local-review-list form {
+  grid-column: 1 / -1;
+  padding: 16px;
+}
+.local-review-workspace button:disabled,
+.local-review-workspace button[aria-disabled='true'] {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+@media (min-width: 561px) {
+  .local-review-workspace .local-review-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
 .pack-request-status:not(:empty) {
   margin-top: 12px;
 }

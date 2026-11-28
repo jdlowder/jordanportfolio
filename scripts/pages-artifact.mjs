@@ -36,10 +36,11 @@ export async function readPagesArtifact(directory) {
 }
 
 // Read the currently selected immutable artifact for each simulated deployment request.
-export async function startPagesStaticServer(base, getFiles) {
+export async function startPagesStaticServer(base, getFiles, { handleRequest } = {}) {
   const server = createServer((request, response) => {
     const { pathname, search } = new URL(request.url, 'http://127.0.0.1');
     const files = getFiles(request);
+    if (handleRequest?.(request, response)) return;
     if (pathname === base.slice(0, -1)) {
       response.writeHead(301, { Location: `${base}${search}` }).end();
       return;

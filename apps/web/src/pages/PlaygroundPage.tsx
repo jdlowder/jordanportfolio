@@ -20,6 +20,7 @@ const workingExercises: readonly { path: string; title: string; reloadDocument?:
   pageRoutes.resourceLibrary,
   pageRoutes.sessionCapacity,
   pageRoutes.inventoryWindow,
+  pageRoutes.workshopAttendance,
   pageRoutes.resourcePacks,
   pageRoutes.workshopReadiness,
   pageRoutes.offlineResourceSnapshot,
@@ -27,6 +28,7 @@ const workingExercises: readonly { path: string; title: string; reloadDocument?:
   pageRoutes.resourceCsv,
   pageRoutes.savedDrafts,
   pageRoutes.savedKitList,
+  pageRoutes.frameIsolation,
   { ...pageRoutes.cookiePreferences, reloadDocument: true },
   pageRoutes.regionalSchedule,
 ];
@@ -176,6 +178,11 @@ export function PlaygroundPage() {
           {area.id === 'browser' && (
             <>
               <p>
+                <Link className="text-link" to={pageRoutes.frameIsolation.path}>
+                  Try isolated frame controls →
+                </Link>
+              </p>
+              <p>
                 <Link className="text-link" to="/lab/browser/saved-drafts">
                   Try saved drafts and native confirmation →
                 </Link>
@@ -214,6 +221,11 @@ export function PlaygroundPage() {
               <p>
                 <Link className="text-link" to={pageRoutes.inventoryWindow.path}>
                   Try a virtualized inventory →
+                </Link>
+              </p>
+              <p>
+                <Link className="text-link" to={pageRoutes.workshopAttendance.path}>
+                  Try the workshop attendance report →
                 </Link>
               </p>
             </>

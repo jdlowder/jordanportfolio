@@ -167,16 +167,84 @@ export function ResourceCsvPage() {
           Reset file
         </button>
       </div>
-      <p role="status" className="resource-note">
-        {notice}
-      </p>
+      <section aria-labelledby={preview.status === 'ready' ? 'preview-heading' : undefined}>
+        {preview.status === 'ready' && (
+          <>
+            <h2 id="preview-heading">Validated preview</h2>
+            <p className="csv-filename">{preview.name}</p>
+          </>
+        )}
+        <p
+          role="status"
+          className={
+            preview.status === 'ready'
+              ? 'resource-summary'
+              : preview.status === 'reading'
+                ? 'csv-filename'
+                : 'resource-note'
+          }
+        >
+          {preview.status === 'ready' ? (
+            <>
+              {preview.rows.length} {preview.rows.length === 1 ? 'record' : 'records'} ·{' '}
+              {totalMinutes} {totalMinutes === 1 ? 'minute' : 'minutes'} total · Preview only
+            </>
+          ) : preview.status === 'reading' ? (
+            `Reading ${preview.name}…`
+          ) : (
+            notice
+          )}
+        </p>
+        {preview.status === 'ready' && (
+          <>
+            {preview.rows.length === 0 ? (
+              <p className="resource-empty">The file contains a header and no resource records.</p>
+            ) : (
+              <div
+                className="resource-table-scroll csv-preview"
+                role="region"
+                aria-label="CSV preview results"
+                tabIndex={0}
+              >
+                <table>
+                  <caption>Synthetic imported resources · file order</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">ID</th>
+                      <th scope="col">Title</th>
+                      <th scope="col">Category</th>
+                      <th scope="col">Duration (minutes)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.rows.map((row) => (
+                      <tr key={row.id}>
+                        <th scope="row">{row.id}</th>
+                        <td className="csv-title">{row.title}</td>
+                        <td>{row.category}</td>
+                        <td>{row.minutes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="csv-export">
+              <CsvDownload
+                text={serializeResourceCsv(preview.rows)}
+                filename="preview-resources.csv"
+                label="Download preview CSV"
+              />
+              <p className="resource-note">
+                Exports quote every cell and prefix formula-like titles with an apostrophe. That
+                prefix remains part of the exported text.
+              </p>
+            </div>
+          </>
+        )}
+      </section>
       {preview.status === 'initial' && (
         <p className="resource-empty">No file preview yet. Choose or drop a CSV to begin.</p>
-      )}
-      {preview.status === 'reading' && (
-        <p role="status" className="csv-filename">
-          Reading {preview.name}…
-        </p>
       )}
       {preview.status === 'rejected' && (
         <div className="resource-error">
@@ -185,59 +253,6 @@ export function ResourceCsvPage() {
             {preview.error} No records were imported. Choose a corrected file.
           </p>
         </div>
-      )}
-      {preview.status === 'ready' && (
-        <section aria-labelledby="preview-heading">
-          <h2 id="preview-heading">Validated preview</h2>
-          <p className="csv-filename">{preview.name}</p>
-          <p role="status" className="resource-summary">
-            {preview.rows.length} {preview.rows.length === 1 ? 'record' : 'records'} ·{' '}
-            {totalMinutes} {totalMinutes === 1 ? 'minute' : 'minutes'} total · Preview only
-          </p>
-          {preview.rows.length === 0 ? (
-            <p className="resource-empty">The file contains a header and no resource records.</p>
-          ) : (
-            <div
-              className="resource-table-scroll csv-preview"
-              role="region"
-              aria-label="CSV preview results"
-              tabIndex={0}
-            >
-              <table>
-                <caption>Synthetic imported resources · file order</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">ID</th>
-                    <th scope="col">Title</th>
-                    <th scope="col">Category</th>
-                    <th scope="col">Duration (minutes)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.rows.map((row) => (
-                    <tr key={row.id}>
-                      <th scope="row">{row.id}</th>
-                      <td className="csv-title">{row.title}</td>
-                      <td>{row.category}</td>
-                      <td>{row.minutes}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className="csv-export">
-            <CsvDownload
-              text={serializeResourceCsv(preview.rows)}
-              filename="preview-resources.csv"
-              label="Download preview CSV"
-            />
-            <p className="resource-note">
-              Exports quote every cell and prefix formula-like titles with an apostrophe. That
-              prefix remains part of the exported text.
-            </p>
-          </div>
-        </section>
       )}
       <details className="resource-testing-notes">
         <summary>Testing notes & file contract</summary>

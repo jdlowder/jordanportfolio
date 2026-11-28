@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect } from 'react';
 import { PanelsTopLeft, Table2, TimerReset, Waypoints } from 'lucide-react';
-import { Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { FocusExplorer } from '../components/FocusExplorer';
 import { pageRoutes, portfolioProjectHeadingId } from '../content/page-routes';
 import { professionalFocus } from '../content/professional-focus';
@@ -34,9 +34,48 @@ const featuredExercises = [
   },
 ];
 
+function searchWithCapability(search: string, id: FocusId) {
+  const params = new URLSearchParams(search);
+  if (id === 'quality') params.delete('capability');
+  else params.set('capability', id);
+  return params.toString();
+}
+
+function readCapability(params: URLSearchParams) {
+  const [id, ...duplicates] = params.getAll('capability');
+  return (
+    (duplicates.length
+      ? undefined
+      : professionalFocus.find((capability) => capability.id === id)) ?? professionalFocus[0]
+  );
+}
+
 export function PortfolioPage() {
-  const [selected, setSelected] = useState<FocusId>('quality');
-  const focus = professionalFocus.find((item) => item.id === selected) ?? professionalFocus[0];
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(search);
+  const focus = readCapability(params);
+  const shouldClearCapability = params.has('capability') && focus.id === 'quality';
+
+  useEffect(() => {
+    if (shouldClearCapability && window.location.search === search) {
+      void navigate(
+        { pathname, search: searchWithCapability(search, 'quality'), hash: window.location.hash },
+        { replace: true },
+      );
+    }
+  }, [shouldClearCapability, pathname, search, navigate]);
+
+  function selectCapability(id: FocusId) {
+    // A second activation can arrive after history changes and before React commits its render.
+    const current = new URL(window.location.href);
+    if (readCapability(current.searchParams).id === id) return;
+    void navigate({
+      pathname,
+      search: searchWithCapability(current.search, id),
+      hash: current.hash,
+    });
+  }
 
   return (
     <div className="portfolio">
@@ -59,7 +98,7 @@ export function PortfolioPage() {
             </a>
           </div>
         </div>
-        <FocusExplorer focus={focus} onSelect={setSelected} />
+        <FocusExplorer focus={focus} onSelect={selectCapability} />
       </section>
       <section className="portfolio-project" aria-labelledby={portfolioProjectHeadingId}>
         <div className="project-intro">

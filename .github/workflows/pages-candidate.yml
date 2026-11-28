@@ -1,0 +1,143 @@
+name: Pages release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      layout:
+        description: Choose the approved Pages URL layout
+        required: true
+        type: choice
+        options: [account, project]
+      publish:
+        description: Publish the explicitly approved revision to GitHub Pages
+        type: boolean
+        default: false
+      approved_revision:
+        description: Full commit SHA approved for publication
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages-${{ github.repository }}-${{ inputs.publish && 'publish' || 'candidate' }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: Verify and package a Pages candidate
+    if: ${{ github.event.repository.visibility == 'public' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      pages_artifact: ${{ steps.verify.outputs.pages_artifact }}
+      pages_artifact_id: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - name: Check out the candidate revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check approved release target
+        if: inputs.publish
+        env:
+          APPROVED_REVISION: ${{ inputs.approved_revision }}
+          PAGES_LAYOUT: ${{ inputs.layout }}
+        shell: bash
+        run: |
+          test "$GITHUB_REPOSITORY" = 'jdlowder/jordanportfolio'
+          test "$PAGES_LAYOUT" = project
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$APPROVED_REVISION" = "$GITHUB_SHA"
+      - name: Read configured Pages metadata
+        if: inputs.publish
+        id: pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+        with:
+          enablement: false
+      - name: Check configured Pages URL
+        if: inputs.publish
+        env:
+          PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        shell: bash
+        run: |
+          test "${PAGES_BASE_URL%/}" = 'https://jdlowder.github.io/jordanportfolio'
+          test "${PAGES_BASE_PATH%/}" = '/jordanportfolio'
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - name: Pin npm
+        run: npm install --global npm@11.17.0
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check source
+        run: npm run check
+      - name: Install pinned browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run full Chromium regression
+        run: npm run test:e2e
+      - name: Run critical browser matrix
+        run: npm run test:critical
+      - name: Build and verify the exact candidate
+        id: verify
+        env:
+          PAGES_LAYOUT: ${{ inputs.layout }}
+        shell: bash
+        run: |
+          candidate_head=$(git rev-parse --verify HEAD)
+          candidate_status=$(git status --porcelain --untracked-files=all)
+          test "$candidate_head" = "$GITHUB_SHA"
+          test -z "$candidate_status"
+          case "$PAGES_LAYOUT" in
+            account) base=/ ;;
+            project) base="/${GITHUB_REPOSITORY#*/}/" ;;
+            *) exit 1 ;;
+          esac
+          npm run build:pages -- --base "$base" --revision "$GITHUB_SHA"
+          npm run test:pages -- --artifact-base "$base" --expect-revision "$GITHUB_SHA"
+          echo "pages_artifact=pages-release-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Retain verified static files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: pages-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: apps/web/dist/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the verified Pages payload
+        if: inputs.publish
+        id: upload
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: ${{ steps.verify.outputs.pages_artifact }}
+          path: apps/web/dist/
+          retention-days: 1
+      - name: Check that the Pages upload returned an artifact ID
+        if: inputs.publish
+        env:
+          PAGES_ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        shell: bash
+        run: test -n "$PAGES_ARTIFACT_ID"
+
+  deploy:
+    name: Publish the verified Pages candidate
+    if: ${{ inputs.publish && github.run_attempt == '1' && needs.candidate.outputs.pages_artifact_id != '' }}
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the verified payload
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+        with:
+          artifact_name: ${{ needs.candidate.outputs.pages_artifact }}

@@ -24,6 +24,7 @@ import { WorkshopDateRangePage } from '../features/forms/WorkshopDateRangePage';
 import { ResourceLibraryPage } from '../features/resources/ResourceLibraryPage';
 import { SessionCapacityPage } from '../features/resources/SessionCapacityPage';
 import { InventoryWindowPage } from '../features/resources/InventoryWindowPage';
+import { WorkshopAttendancePage } from '../features/resources/WorkshopAttendancePage';
 import { ResourcePacksPage } from '../features/resources/ResourcePacksPage';
 import { WorkshopReadinessPage } from '../features/resources/WorkshopReadinessPage';
 import { OfflineResourceSnapshotPage } from '../features/resources/OfflineResourceSnapshotPage';
@@ -32,6 +33,7 @@ import { ResourceDetailPage } from '../features/resources/ResourceDetailPage';
 import { SavedDraftsPage } from '../features/drafts/SavedDraftsPage';
 import { RegionalSchedulePage } from '../features/browser/RegionalSchedulePage';
 import { SavedKitListPage } from '../features/browser/SavedKitListPage';
+import { FrameIsolationPage } from '../features/browser/FrameIsolationPage';
 import { CookiePreferencesPage } from '../features/browser/CookiePreferencesPage';
 import { AutosaveNotesPage } from '../features/drafts/AutosaveNotesPage';
 import { PriorityChecklistPage } from '../features/priority/PriorityChecklistPage';
@@ -57,6 +59,7 @@ const registeredPages = {
   resourceLibrary: { ...pageRoutes.resourceLibrary, Component: ResourceLibraryPage },
   sessionCapacity: { ...pageRoutes.sessionCapacity, Component: SessionCapacityPage },
   inventoryWindow: { ...pageRoutes.inventoryWindow, Component: InventoryWindowPage },
+  workshopAttendance: { ...pageRoutes.workshopAttendance, Component: WorkshopAttendancePage },
   resourcePacks: { ...pageRoutes.resourcePacks, Component: ResourcePacksPage },
   workshopReadiness: { ...pageRoutes.workshopReadiness, Component: WorkshopReadinessPage },
   offlineResourceSnapshot: {
@@ -66,6 +69,7 @@ const registeredPages = {
   resourceCsv: { ...pageRoutes.resourceCsv, Component: ResourceCsvPage },
   savedDrafts: { ...pageRoutes.savedDrafts, Component: SavedDraftsPage },
   savedKitList: { ...pageRoutes.savedKitList, Component: SavedKitListPage },
+  frameIsolation: { ...pageRoutes.frameIsolation, Component: FrameIsolationPage },
   cookiePreferences: { ...pageRoutes.cookiePreferences, Component: CookiePreferencesPage },
   regionalSchedule: { ...pageRoutes.regionalSchedule, Component: RegionalSchedulePage },
 } satisfies {

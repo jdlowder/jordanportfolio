@@ -1,42 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { parseReviewCollection, type ReviewRecord } from '@portfolio/shared/review-records';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
+import { ReviewStatusEditor } from './ReviewStatusEditor';
+import { readReviewResponse, reviewDeadlineMs } from './review-response';
+import { statusLabels } from './review-status-labels';
 import '../../styles/forms.css';
 
 type ReviewLoad =
   { status: 'loading' } | { status: 'failed' } | { status: 'ready'; records: ReviewRecord[] };
 
-const networkDeadlineMs = 8_000;
 // Allow fully escaped titles at the API's 100-record and 80-character limits.
 const collectionByteLimit = 60_000;
-
-async function readCollection(response: Response) {
-  if (!response.body) throw new Error('Review records response has no body.');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let bytes = 0;
-  let text = '';
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) return parseReviewCollection(JSON.parse(text + decoder.decode()));
-      bytes += chunk.value.byteLength;
-      if (bytes > collectionByteLimit) throw new Error('Review records response is too large.');
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 export function LocalReviewRecordsPage() {
   const [load, setLoad] = useState<ReviewLoad>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<ReviewRecord | null>(null);
+  const [notice, setNotice] = useState('');
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const network = new AbortController();
-    const deadline = window.setTimeout(() => network.abort(), networkDeadlineMs);
+    const deadline = window.setTimeout(() => network.abort(), reviewDeadlineMs);
     let mounted = true;
 
     async function refresh() {
@@ -46,7 +32,9 @@ export function LocalReviewRecordsPage() {
           cache: 'no-store',
         });
         if (!response.ok) throw new Error('Review records request failed.');
-        const records = await readCollection(response);
+        const records = parseReviewCollection(
+          await readReviewResponse(response, collectionByteLimit),
+        );
         if (mounted) setLoad({ status: 'ready', records });
       } catch {
         network.abort();
@@ -73,6 +61,17 @@ export function LocalReviewRecordsPage() {
           ? 'No review records are available.'
           : `${records.length} synthetic review ${records.length === 1 ? 'record' : 'records'} loaded.`;
 
+  function updateRecord(updated: ReviewRecord) {
+    setLoad((current) =>
+      current.status === 'ready'
+        ? {
+            ...current,
+            records: current.records.map((row) => (row.id === updated.id ? updated : row)),
+          }
+        : current,
+    );
+  }
+
   return (
     <section className="form-exercise" aria-labelledby="page-heading">
       <Link className="text-link" to={catalogAreaReturnPath('network')}>
@@ -82,24 +81,59 @@ export function LocalReviewRecordsPage() {
         <h1 id="page-heading" tabIndex={-1}>
           Local review records
         </h1>
-        <p>Read synthetic review records from the local API and compare them with its response.</p>
+        <p>Read and edit synthetic review statuses through the local API.</p>
       </header>
-      <section className="form-workspace signup-result" aria-labelledby="review-results-heading">
+      <section
+        className="form-workspace signup-result local-review-workspace"
+        aria-labelledby="review-results-heading"
+      >
         <h2 id="review-results-heading">Review records</h2>
-        <p role="status">{status}</p>
+        <p role="status">{notice || status}</p>
         {load.status === 'failed' && (
           <p role="alert">
             Review records could not load. Check that the local API is running, then try again.
           </p>
         )}
         {records.length > 0 && (
-          <ul className="pack-resource-list" role="list" aria-label="Synthetic review records">
-            {records.map(({ id, title, status }) => (
-              <li key={id}>
-                <strong>{title}</strong>{' '}
-                <span>
-                  {id} · {status === 'ready' ? 'Ready' : 'Needs review'}
-                </span>
+          <ul
+            className="pack-resource-list local-review-list"
+            role="list"
+            aria-label="Synthetic review records"
+          >
+            {records.map((record) => (
+              <li key={record.id}>
+                <p>
+                  <strong>{record.title}</strong>{' '}
+                  <span>
+                    {record.id} · {statusLabels[record.status]}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  aria-label={`Edit status for ${record.id}`}
+                  disabled={editing !== null && editing.id !== record.id}
+                  aria-disabled={editing?.id === record.id}
+                  onClick={(event) => {
+                    if (editing) return;
+                    editTrigger.current = event.currentTarget;
+                    setNotice('');
+                    setEditing(record);
+                  }}
+                >
+                  Edit status
+                </button>
+                {editing?.id === record.id && (
+                  <ReviewStatusEditor
+                    record={editing}
+                    onRecord={updateRecord}
+                    onClose={(saved, restoreFocus) => {
+                      if (saved) setNotice(`Saved status for ${editing.id}.`);
+                      setEditing(null);
+                      if (restoreFocus) editTrigger.current?.focus();
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -108,9 +142,11 @@ export function LocalReviewRecordsPage() {
           <button
             className="button button-primary"
             type="button"
+            disabled={editing !== null}
             aria-disabled={load.status === 'loading'}
             onClick={() => {
-              if (load.status === 'loading') return;
+              if (load.status === 'loading' || editing) return;
+              setNotice('');
               setLoad({ status: 'loading' });
               setAttempt((value) => value + 1);
             }}

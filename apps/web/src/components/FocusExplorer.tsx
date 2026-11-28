@@ -1,4 +1,5 @@
 import { Braces, GitBranch, Workflow } from 'lucide-react';
+import { useState } from 'react';
 import { professionalFocus } from '../content/professional-focus';
 import type { FocusId } from '../content/professional-focus';
 
@@ -11,10 +12,13 @@ export function FocusExplorer({
   focus: (typeof professionalFocus)[number];
   onSelect: (id: FocusId) => void;
 }) {
+  const [announcement, setAnnouncement] = useState({ id: focus.id, title: '' });
+  if (announcement.id !== focus.id) setAnnouncement({ id: focus.id, title: focus.title });
+
   return (
     <section className="focus-explorer" aria-labelledby="explorer-heading">
       <h2 id="explorer-heading">Explore my work</h2>
-      <div className="focus-options" role="group" aria-labelledby="explorer-heading">
+      <div className="focus-options" role="group" aria-label="Capability choices">
         {professionalFocus.map(({ id, label }) => {
           const Icon = icons[id];
           return (
@@ -32,7 +36,7 @@ export function FocusExplorer({
         })}
       </div>
       <div id="focus-detail" className="focus-detail">
-        <div aria-live="polite" aria-atomic="true">
+        <div>
           <h3>{focus.title}</h3>
           <p className="focus-description">{focus.description}</p>
           <p>{focus.detail}</p>
@@ -46,6 +50,9 @@ export function FocusExplorer({
           {focus.link.label}
         </a>
       </div>
+      <p className="sr-only" role="status">
+        {announcement.title}
+      </p>
     </section>
   );
 }

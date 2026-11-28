@@ -124,8 +124,11 @@ test('a preference change is synchronized between tabs', async ({ page, context 
 
 test('connected themes reveal the corresponding real contributions @smoke', async ({ page }) => {
   await page.goto('/');
-  const explorer = page.getByRole('group', { name: 'Explore my work' });
-  await expect(explorer.getByRole('button', { name: 'Quality practice' })).toHaveAttribute(
+  const explorer = page.getByRole('region', { name: 'Explore my work' });
+  const choices = explorer.getByRole('group', { name: 'Capability choices' });
+  const announcement = explorer.getByRole('status');
+  await expect(announcement).toBeEmpty();
+  await expect(choices.getByRole('button', { name: 'Quality practice' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -135,21 +138,23 @@ test('connected themes reveal the corresponding real contributions @smoke', asyn
     'Design coverage',
     'Build release checks',
   ]);
-  const appliedAI = explorer.getByRole('button', { name: 'Applied AI', exact: true });
+  const appliedAI = choices.getByRole('button', { name: 'Applied AI', exact: true });
   await appliedAI.focus();
   await page.keyboard.press('Enter');
   await expect(appliedAI).toHaveAttribute('aria-pressed', 'true');
   await expect(appliedAI).toBeFocused();
+  await expect(announcement).toHaveText('Put AI to work across the sprint');
   await expect(approach.getByRole('listitem')).toHaveText([
     'Gather context',
     'Assess changes',
     'Prepare test cases',
   ]);
-  const product = explorer.getByRole('button', { name: 'Product engineering', exact: true });
+  const product = choices.getByRole('button', { name: 'Product engineering', exact: true });
   await product.focus();
   await page.keyboard.press('Space');
   await expect(product).toHaveAttribute('aria-pressed', 'true');
   await expect(appliedAI).toHaveAttribute('aria-pressed', 'false');
+  await expect(announcement).toHaveText('Take ideas through to production');
   await expect(approach.getByRole('listitem')).toHaveText([
     'Propose and prototype',
     'Implement the change',
@@ -167,24 +172,27 @@ test('the experience shortcut moves focus to the career history', async ({ page 
   await expect(page.getByRole('heading', { name: 'Experience', exact: true })).toBeFocused();
 });
 
-for (const { choice, link, hash, heading } of [
+for (const { choice, link, hash, heading, query } of [
   {
     choice: 'Quality practice',
     link: 'See my quality experience',
     hash: '#experience-heading',
     heading: 'Experience',
+    query: '',
   },
   {
     choice: 'Applied AI',
     link: 'See applied AI examples',
     hash: '#ai-workflows-heading',
     heading: 'From engineering context to useful action',
+    query: '?capability=ai',
   },
   {
     choice: 'Product engineering',
     link: 'See my work at Gridline',
     hash: '#gridline-heading',
     heading: 'Gridline Senior SDET',
+    query: '?capability=product',
   },
 ]) {
   test(`the ${choice} evidence link focuses its supporting section @critical`, async ({ page }) => {
@@ -192,7 +200,7 @@ for (const { choice, link, hash, heading } of [
     const explorer = page.getByRole('region', { name: 'Explore my work' });
     await explorer.getByRole('button', { name: choice, exact: true }).press('Enter');
     await explorer.getByRole('link', { name: link, exact: true }).press('Enter');
-    await expect(page).toHaveURL('/' + hash);
+    await expect(page).toHaveURL(`/${query}${hash}`);
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeFocused();
   });
 
@@ -206,12 +214,85 @@ for (const { choice, link, hash, heading } of [
   });
 }
 
+test('a shared capability URL preserves the career fragment and survives reload @critical', async ({
+  page,
+}) => {
+  await page.goto('/?source=review#experience-heading');
+  await expect(page.getByRole('heading', { name: 'Experience', exact: true })).toBeFocused();
+  const explorer = page.getByRole('region', { name: 'Explore my work' });
+  const product = explorer.getByRole('button', { name: 'Product engineering', exact: true });
+  await product.press('Space');
+  await expect(product).toBeFocused();
+  await expect(page).toHaveURL('/?source=review&capability=product#experience-heading');
+  await explorer.getByRole('link', { name: 'See my work at Gridline', exact: true }).press('Enter');
+  await expect(page).toHaveURL('/?source=review&capability=product#gridline-heading');
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Gridline Senior SDET', exact: true }),
+  ).toBeFocused();
+  await expect(product).toHaveAttribute('aria-pressed', 'true');
+  await expect(explorer.getByRole('status')).toBeEmpty();
+});
+
+test('history restores capability choices and a repeated selection adds no entry @critical', async ({
+  page,
+}) => {
+  const original = '/?source=work&tag=one&tag=two';
+  await page.goto(original);
+  const explorer = page.getByRole('region', { name: 'Explore my work' });
+  const button = (name: string) => explorer.getByRole('button', { name, exact: true });
+  const announcement = explorer.getByRole('status');
+  await button('Applied AI').press('Enter');
+  await expect(page).toHaveURL(`${original}&capability=ai`);
+  const product = button('Product engineering');
+  await product.evaluate((button) => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a native button.');
+    button.click();
+    button.click();
+  });
+  await expect(page).toHaveURL(`${original}&capability=product`);
+  await expect(product).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(page).toHaveURL(`${original}&capability=ai`);
+  await expect(button('Applied AI')).toHaveAttribute('aria-pressed', 'true');
+  await expect(announcement).toHaveText('Put AI to work across the sprint');
+  await page.goBack();
+  await expect(page).toHaveURL(original);
+  await expect(button('Quality practice')).toHaveAttribute('aria-pressed', 'true');
+  await expect(announcement).toHaveText('Build a quality practice from scratch');
+  await page.goForward();
+  await page.goForward();
+  await expect(page).toHaveURL(`${original}&capability=product`);
+  await expect(product).toHaveAttribute('aria-pressed', 'true');
+  await expect(announcement).toHaveText('Take ideas through to production');
+  await button('Quality practice').press('Enter');
+  await expect(page).toHaveURL(original);
+  await expect(button('Quality practice')).toBeFocused();
+});
+
+test('ambiguous capability values restore the default without another history entry', async ({
+  page,
+}) => {
+  await page.goto('/lab');
+  await page.goto('/?source=review&capability=product&capability=ai#experience-heading');
+  await expect(page).toHaveURL('/?source=review#experience-heading');
+  await expect(page.getByRole('heading', { name: 'Experience', exact: true })).toBeFocused();
+  const explorer = page.getByRole('region', { name: 'Explore my work' });
+  await expect(explorer.getByRole('button', { name: 'Quality practice' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(explorer.getByRole('status')).toBeEmpty();
+  await page.goBack();
+  await expect(page).toHaveURL('/lab');
+});
+
 test('the selected capability has a visible non-color marker in forced colors', async ({
   page,
 }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await page.goto('/');
-  const explorer = page.getByRole('group', { name: 'Explore my work' });
+  const explorer = page.getByRole('group', { name: 'Capability choices' });
   const quality = explorer.getByRole('button', { name: 'Quality practice' });
   const product = explorer.getByRole('button', { name: 'Product engineering' });
 

@@ -58,6 +58,11 @@ export const playgroundAreas = [
         name: 'Inventory window',
         behavior: 'Scroll through a larger synthetic dataset whose rows are rendered as needed.',
       },
+      {
+        name: 'Workshop attendance',
+        behavior:
+          'Apply calendar dates, reconcile attendance totals by track, and inspect the report CSV.',
+      },
     ],
     testIdeas: [
       'Compare record IDs and totals with independent fixture expectations.',
@@ -152,6 +157,10 @@ export const playgroundAreas = [
         behavior: 'Interact with a labeled frame served by the playground itself.',
       },
       {
+        name: 'Frame isolation',
+        behavior: 'Use matching controls in two sandboxed checklists and reset one independently.',
+      },
+      {
         name: 'Saved drafts',
         behavior:
           'Save synthetic notes in one tab and practice native rename, discard, and reload confirmations.',
@@ -176,7 +185,7 @@ export const playgroundAreas = [
       'Compare the schedule under browser location emulation and a blocked permission.',
     ],
     reset:
-      'Draft, kit, and cookie exercises each reset their own saved data. Regional schedule restores Phoenix. Resource previews reset their own review state.',
+      'Draft, kit, and cookie exercises each reset their own saved data. Regional schedule restores Phoenix. Resource previews and sandboxed checklists each reset their own review state.',
   },
   {
     id: 'network',

@@ -25,7 +25,7 @@ function calendarDay(value: string) {
 
 type Field = 'arrival' | 'departure';
 type Dates = Record<Field, string>;
-type FocusRequest = { field: Field; message?: string };
+type FocusRequest = { field: Field; message?: string; announce?: boolean };
 const emptyDates: Dates = { arrival: '', departure: '' };
 
 export function WorkshopDateRangePage() {
@@ -43,6 +43,9 @@ export function WorkshopDateRangePage() {
   const departureMax = validArrival
     ? dateString(Math.min(arrivalDay + maxNights * dayMs, Date.parse(lastDeparture)))
     : lastDeparture;
+  const confirmationCount = confirmed
+    ? `${confirmed.nights} ${confirmed.nights === 1 ? 'night' : 'nights'} confirmed.`
+    : 'No dates confirmed yet.';
 
   useLayoutEffect(() => {
     if (focusRequest) {
@@ -55,21 +58,23 @@ export function WorkshopDateRangePage() {
     setFocusRequest(null);
   }
 
+  function showIssue(field: Field, message: string) {
+    const input = field === 'arrival' ? arrivalInput.current : departureInput.current;
+    setFocusRequest({ field, message, announce: input === document.activeElement });
+  }
+
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!validArrival) {
-      setFocusRequest({
-        field: 'arrival',
-        message: 'Choose an arrival date from February 25 through March 4, 2028.',
-      });
+      showIssue('arrival', 'Choose an arrival date from February 25 through March 4, 2028.');
       return;
     }
     const departureDay = calendarDay(dates.departure);
     if (departureDay === null || dates.departure < departureMin || dates.departure > departureMax) {
-      setFocusRequest({
-        field: 'departure',
-        message: `Choose a departure date from ${shortDate.format(Date.parse(departureMin))} through ${shortDate.format(Date.parse(departureMax))}.`,
-      });
+      showIssue(
+        'departure',
+        `Choose a departure date from ${shortDate.format(Date.parse(departureMin))} through ${shortDate.format(Date.parse(departureMax))}.`,
+      );
       return;
     }
     setFocusRequest(null);
@@ -98,7 +103,7 @@ export function WorkshopDateRangePage() {
           <div className="form-field">
             <label htmlFor="workshop-arrival">Arrival date</label>
             <p className="field-hint" id="arrival-hint">
-              February 25 through March 4, 2028.
+              Required. February 25 through March 4, 2028.
             </p>
             <input
               type="date"
@@ -107,13 +112,17 @@ export function WorkshopDateRangePage() {
               value={dates.arrival}
               min={firstArrival}
               max={lastArrival}
-              required
+              aria-required="true"
               aria-invalid={issue?.field === 'arrival'}
               aria-describedby={issue?.field === 'arrival' ? 'date-error' : 'arrival-hint'}
               onChange={({ currentTarget }) => update('arrival', currentTarget.value)}
             />
             {issue?.field === 'arrival' && (
-              <p id="date-error" className="field-error" role="alert">
+              <p
+                id="date-error"
+                className="field-error"
+                role={issue.announce ? 'alert' : undefined}
+              >
                 {issue.message}
               </p>
             )}
@@ -122,8 +131,8 @@ export function WorkshopDateRangePage() {
             <label htmlFor="workshop-departure">Departure date</label>
             <p className="field-hint" id="departure-hint">
               {validArrival
-                ? `${shortDate.format(Date.parse(departureMin))} through ${shortDate.format(Date.parse(departureMax))}.`
-                : 'At least one night after arrival.'}
+                ? `Required. ${shortDate.format(Date.parse(departureMin))} through ${shortDate.format(Date.parse(departureMax))}.`
+                : 'Required. At least one night after arrival.'}
             </p>
             <input
               type="date"
@@ -132,13 +141,17 @@ export function WorkshopDateRangePage() {
               value={dates.departure}
               min={departureMin}
               max={departureMax}
-              required
+              aria-required="true"
               aria-invalid={issue?.field === 'departure'}
               aria-describedby={issue?.field === 'departure' ? 'date-error' : 'departure-hint'}
               onChange={({ currentTarget }) => update('departure', currentTarget.value)}
             />
             {issue?.field === 'departure' && (
-              <p id="date-error" className="field-error" role="alert">
+              <p
+                id="date-error"
+                className="field-error"
+                role={issue.announce ? 'alert' : undefined}
+              >
                 {issue.message}
               </p>
             )}
@@ -162,35 +175,32 @@ export function WorkshopDateRangePage() {
         </form>
         <section className="signup-result" aria-labelledby="date-result-heading">
           <h2 id="date-result-heading">Last confirmed range</h2>
-          <div role="status" aria-atomic="true">
-            {confirmed ? (
-              <>
-                <p>
-                  {confirmed.nights} {confirmed.nights === 1 ? 'night' : 'nights'} confirmed.
-                </p>
-                <dl className="signup-summary">
-                  <div>
-                    <dt>Arrival</dt>
-                    <dd>
-                      <time dateTime={confirmed.arrival}>
-                        {shortDate.format(Date.parse(confirmed.arrival))}
-                      </time>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Departure</dt>
-                    <dd>
-                      <time dateTime={confirmed.departure}>
-                        {shortDate.format(Date.parse(confirmed.departure))}
-                      </time>
-                    </dd>
-                  </div>
-                </dl>
-              </>
-            ) : (
-              <p>No dates confirmed yet.</p>
-            )}
-          </div>
+          <p role="status" className="sr-only">
+            {confirmed
+              ? `${confirmationCount} Arrival ${shortDate.format(Date.parse(confirmed.arrival))}. Departure ${shortDate.format(Date.parse(confirmed.departure))}.`
+              : confirmationCount}
+          </p>
+          <p aria-hidden="true">{confirmationCount}</p>
+          {confirmed && (
+            <dl className="signup-summary">
+              <div>
+                <dt>Arrival</dt>
+                <dd>
+                  <time dateTime={confirmed.arrival}>
+                    {shortDate.format(Date.parse(confirmed.arrival))}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Departure</dt>
+                <dd>
+                  <time dateTime={confirmed.departure}>
+                    {shortDate.format(Date.parse(confirmed.departure))}
+                  </time>
+                </dd>
+              </div>
+            </dl>
+          )}
         </section>
       </div>
     </section>
