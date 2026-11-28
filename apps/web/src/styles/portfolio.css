@@ -639,6 +639,11 @@
 }
 
 @media (max-width: 360px) {
+  .portfolio-hero {
+    gap: 16px;
+    padding-block-start: 16px;
+  }
+
   .hero-copy h1 {
     font-size: clamp(2.1rem, 10.5vw, 2.4rem);
   }

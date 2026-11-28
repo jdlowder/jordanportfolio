@@ -289,7 +289,7 @@ test('appearance radios support arrow-key selection', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
-test('320px layout keeps navigation and exploration usable with reduced motion', async ({
+test('320px layout keeps navigation and exploration usable with reduced motion @critical', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
