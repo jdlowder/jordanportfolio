@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tools.tsbuildinfo",
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "types": ["node"],
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "apps/web/vite.config.ts",
+    "apps/api/src/**/*.ts",
+    "packages/shared/src/**/*.ts",
+    "apps/web/src/features/evidence/reviewed-evidence.ts",
+    "playwright.config.ts",
+    "playwright.critical.config.ts",
+    "playwright.visual.config.ts",
+    "playwright.review.config.ts",
+    "tests/**/*.ts"
+  ]
+}

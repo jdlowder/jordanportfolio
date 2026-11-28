@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en" data-delivery="live">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Practice saving a synthetic workshop checklist and reopening it offline in the Playwright Playground."
+    />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Jordan Lowder — Offline workshop guide</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#f8f3eb, #221b17);
+        --ink: light-dark(#30241e, #f6ebe0);
+        --muted: light-dark(#665347, #d1bfb0);
+        --line: light-dark(#b69a87, #84644f);
+        --accent: light-dark(#974321, #f6b88e);
+        --on-accent: light-dark(#fff8f1, #2d1b12);
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          1rem/1.6 'Segoe UI',
+          system-ui,
+          sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        width: min(100% - 2rem, 44rem);
+        padding: 2rem 0 4rem;
+      }
+      a {
+        color: var(--accent);
+      }
+      h1 {
+        font-size: clamp(2rem, 5vw, 3.5rem);
+        line-height: 1.12;
+        margin: 0;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        margin-block: 2rem;
+      }
+      header p {
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      button {
+        border: 1px solid var(--accent);
+        border-radius: 6px;
+        padding: 0.55rem 1rem;
+        min-height: 44px;
+        font: inherit;
+        font-weight: 600;
+        background: var(--paper);
+        color: var(--accent);
+        cursor: pointer;
+      }
+      #save-guide {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      button[aria-disabled='true'],
+      button:disabled {
+        cursor: not-allowed;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+      }
+      [data-delivery='live'] #saved-source,
+      [data-delivery='saved'] #live-source {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <a href="../../?area=network#area-detail">Back to the playground</a>
+    <main>
+      <header>
+        <h1>Offline workshop guide</h1>
+        <p>
+          Save this synthetic guide while connected, then disconnect and reload the
+          <a href="./index.html">guide page</a> to open the saved copy.
+        </p>
+        <p id="live-source">Source: Network document</p>
+        <p id="saved-source">Source: Saved offline document</p>
+      </header>
+      <section aria-labelledby="guide-controls">
+        <h2 id="guide-controls">Offline access</h2>
+        <div class="actions">
+          <button id="save-guide" type="button" disabled>Save for offline</button>
+          <button id="clear-guide" type="button" disabled>Remove offline copy</button>
+        </div>
+        <p role="status" id="guide-status">Checking for an offline copy…</p>
+        <noscript>Enable JavaScript to save or remove an offline copy.</noscript>
+      </section>
+      <section aria-labelledby="checklist-heading">
+        <h2 id="checklist-heading">Accessibility workshop checklist</h2>
+        <ol>
+          <li>Navigate the main flow using only the keyboard.</li>
+          <li>Check the focus order before opening and after closing a dialog.</li>
+          <li>Confirm that error messages identify the field and explain how to recover.</li>
+        </ol>
+      </section>
+    </main>
+    <script type="module">
+      const scope = new URL('./', location.href);
+      const guideUrl = new URL('index.html', scope);
+      const cacheName = `jl-offline-guide-v1:${scope.pathname}`;
+      const save = document.getElementById('save-guide');
+      const clear = document.getElementById('clear-guide');
+      const status = document.getElementById('guide-status');
+      let pending = false;
+
+      function waitForActivation(registration) {
+        const worker = registration.active ?? registration.installing ?? registration.waiting;
+        if (!worker) throw new Error('Worker installation did not start');
+        return new Promise((resolve, reject) => {
+          function checkState() {
+            if (worker.state === 'activated' || worker.state === 'redundant') {
+              worker.removeEventListener('statechange', checkState);
+              if (worker.state === 'activated') resolve();
+              else reject(new Error('Worker installation failed'));
+            }
+          }
+          worker.addEventListener('statechange', checkState);
+          checkState();
+        });
+      }
+
+      async function saveGuide() {
+        const response = await fetch(guideUrl, { cache: 'no-store', redirect: 'error' });
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) {
+          throw new Error('Guide request failed');
+        }
+        const html = await response.text();
+        const rootMarker = /^(<!doctype html>\s*<html lang="en" data-delivery=")live(">)/i;
+        if (html.length > 32_000 || !rootMarker.test(html)) {
+          throw new Error('Invalid guide document');
+        }
+        const registration = await navigator.serviceWorker.register('./worker.js', { scope: './' });
+        await waitForActivation(registration);
+        const cache = await caches.open(cacheName);
+        const headers = new Headers(response.headers);
+        for (const name of [
+          'Content-Encoding',
+          'Content-Length',
+          'Content-Digest',
+          'Repr-Digest',
+          'ETag',
+          'Last-Modified',
+        ]) {
+          headers.delete(name);
+        }
+        headers.set('Content-Type', 'text/html; charset=utf-8');
+        headers.set('Cache-Control', 'no-store');
+        await cache.put(guideUrl, new Response(html.replace(rootMarker, '$1saved$2'), { headers }));
+      }
+
+      async function clearGuide() {
+        const cache = await caches.open(cacheName);
+        await cache.delete(guideUrl);
+      }
+
+      async function runOperation(action, progress, success, failure) {
+        if (pending) return;
+        pending = true;
+        save.setAttribute('aria-disabled', 'true');
+        clear.setAttribute('aria-disabled', 'true');
+        status.textContent = progress;
+        try {
+          await action();
+          status.textContent = success;
+        } catch {
+          status.textContent = failure;
+        } finally {
+          pending = false;
+          save.removeAttribute('aria-disabled');
+          clear.removeAttribute('aria-disabled');
+        }
+      }
+
+      if ('serviceWorker' in navigator && 'caches' in window) {
+        try {
+          const registration = await navigator.serviceWorker.getRegistration(scope);
+          const saved =
+            registration?.scope === scope.href &&
+            registration.active &&
+            (await caches.match(guideUrl, { cacheName }));
+          status.textContent = saved
+            ? 'An offline copy is available.'
+            : 'No offline copy is saved.';
+        } catch {
+          status.textContent = 'The saved copy could not be checked.';
+        }
+        save.addEventListener(
+          'click',
+          () =>
+            void runOperation(
+              saveGuide,
+              'Saving the guide…',
+              'Offline copy saved. You can disconnect and reload this guide.',
+              'The guide could not be saved. Check your connection and try again.',
+            ),
+        );
+        clear.addEventListener(
+          'click',
+          () =>
+            void runOperation(
+              clearGuide,
+              'Removing the offline copy…',
+              'Offline copy removed.',
+              'The offline copy could not be removed. Try again.',
+            ),
+        );
+        save.disabled = false;
+        clear.disabled = false;
+      } else {
+        status.textContent = 'This browser cannot save the guide for offline use.';
+      }
+    </script>
+  </body>
+</html>

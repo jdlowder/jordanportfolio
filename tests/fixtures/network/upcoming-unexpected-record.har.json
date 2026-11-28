@@ -1,0 +1,23 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": { "name": "Resource packs synthetic fixture", "version": "1" },
+    "entries": [
+      {
+        "request": {
+          "method": "GET",
+          "url": "http://127.0.0.1:4175/data/resource-packs/upcoming-v1.json",
+          "headers": []
+        },
+        "response": {
+          "status": 200,
+          "headers": [{ "name": "Content-Type", "value": "application/json" }],
+          "content": {
+            "mimeType": "application/json",
+            "text": "{\"version\":1,\"resources\":[{\"id\":\"R-913\",\"title\":\"Unexpected browser record\",\"category\":\"Browser\",\"minutes\":12}]}"
+          }
+        }
+      }
+    ]
+  }
+}

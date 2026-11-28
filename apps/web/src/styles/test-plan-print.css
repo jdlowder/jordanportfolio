@@ -1,0 +1,79 @@
+.plan-copy {
+  margin-block: 20px;
+}
+
+.plan-copy > p {
+  color: var(--muted);
+}
+
+.plan-copy summary {
+  width: fit-content;
+  padding-block: 8px;
+  cursor: pointer;
+}
+
+.plan-copy .form-field {
+  margin-block: 8px 0;
+}
+
+@media print {
+  body:has(.completed-test-plan) {
+    color-scheme: light;
+    background: #fff;
+    color: #111;
+  }
+
+  .site-frame:has(.completed-test-plan) {
+    width: 100%;
+  }
+
+  body:has(.completed-test-plan) .skip-link,
+  .site-frame:has(.completed-test-plan) > :is(.site-header, .site-footer),
+  .completed-test-plan > .text-link,
+  .completed-test-plan .exercise-header > p,
+  .completed-test-plan .plan-copy,
+  .completed-test-plan .form-actions {
+    display: none;
+  }
+
+  .completed-test-plan {
+    padding: 0;
+    font-size: 12pt;
+  }
+
+  .completed-test-plan .exercise-header {
+    margin: 0 0 18pt;
+  }
+
+  .completed-test-plan .exercise-header h1 {
+    margin: 0;
+    font-size: 24pt;
+  }
+
+  .completed-test-plan .form-workspace {
+    display: block;
+  }
+
+  .completed-test-plan .form-workspace form {
+    padding: 0;
+    border: 0;
+  }
+
+  .completed-test-plan .form-workspace h2 {
+    font-size: 16pt;
+    outline: none;
+  }
+
+  .completed-test-plan .signup-summary {
+    break-inside: avoid;
+    margin-bottom: 0;
+  }
+
+  .completed-test-plan .signup-summary dt {
+    color: inherit;
+  }
+
+  .completed-test-plan .signup-summary > div {
+    border-color: #aaa;
+  }
+}

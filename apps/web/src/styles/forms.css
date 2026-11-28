@@ -1,0 +1,244 @@
+.form-exercise {
+  padding-block: 36px 70px;
+}
+.exercise-header {
+  max-width: 760px;
+  margin-block: 32px;
+}
+.exercise-header h1 {
+  font-size: clamp(36px, 5vw, 58px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  margin-block: 16px;
+}
+.local-state-note,
+.field-hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+.form-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+.form-workspace form,
+.signup-result {
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  padding: 28px;
+}
+.form-workspace h2,
+.signup-dialog h2 {
+  font: 400 28px/1.3 var(--font-serif);
+  margin-bottom: 16px;
+}
+.signup-result {
+  background: var(--surface);
+}
+.form-field,
+.form-workspace fieldset {
+  margin-block: 24px;
+  min-width: 0;
+}
+.form-field > label,
+.form-workspace legend {
+  font-weight: 600;
+}
+.field-hint {
+  margin-block: 4px 8px;
+}
+.form-field > input,
+.form-field select,
+.form-field > textarea,
+.workshop-topic-control input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 9px 12px;
+  font: inherit;
+}
+.form-field > textarea {
+  resize: vertical;
+}
+.workshop-topic-control {
+  position: relative;
+}
+.workshop-topics {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  top: 100%;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--paper);
+}
+.workshop-topics [role='option'] {
+  padding: 10px 12px;
+  border-inline-start: 3px solid transparent;
+  cursor: pointer;
+}
+.workshop-topics [role='option']:hover,
+.workshop-topics [aria-selected='true'] {
+  background: var(--surface);
+  border-inline-start-color: var(--accent);
+}
+.workshop-topics [aria-selected='true'] {
+  font-weight: 600;
+}
+.workshop-result-notes {
+  white-space: pre-wrap;
+}
+.autosave-result-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.autosave-actions .button-secondary,
+.autosave-actions .button[aria-disabled='true'] {
+  border-color: var(--muted);
+}
+.autosave-actions .button[aria-disabled='true'] {
+  color: var(--muted);
+  background: var(--paper);
+  box-shadow: none;
+  cursor: default;
+}
+.workshop-form .button-secondary {
+  border-color: var(--muted);
+}
+.draft-workspace {
+  grid-template-columns: minmax(0, 760px);
+}
+.draft-workspace .button:disabled {
+  color: var(--muted);
+  background: var(--surface);
+  border-color: var(--muted);
+  cursor: default;
+}
+.form-field > label + select {
+  margin-top: 8px;
+}
+.choice {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding-block: 8px;
+}
+.choice input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.field-error {
+  font-size: 14px;
+  margin-top: 8px;
+  font-weight: 600;
+}
+[aria-invalid='true'] {
+  border-width: 2px;
+}
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+.button-secondary {
+  border: 1px solid var(--muted);
+  color: var(--ink);
+  background: var(--paper);
+}
+.kit-list-editor .form-actions button[aria-disabled='true'],
+.readiness-action[aria-disabled='true'],
+.snapshot-actions button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.signup-summary {
+  margin-block: 22px;
+}
+.signup-summary > div {
+  border-bottom: 1px solid var(--faint);
+  padding-block: 10px;
+}
+.signup-summary dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.signup-summary dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.pack-resource-list {
+  list-style: none;
+  padding: 0;
+  margin-block: 16px;
+}
+.pack-resource-list li {
+  display: grid;
+  gap: 4px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--faint);
+  overflow-wrap: anywhere;
+}
+.pack-resource-list span,
+.pack-request-status {
+  color: var(--muted);
+  font-size: 14px;
+}
+.pack-request-status:not(:empty) {
+  margin-top: 12px;
+}
+.form-testing-notes {
+  margin-top: 32px;
+  border-top: 1px solid var(--faint);
+  padding-block: 24px;
+}
+.form-testing-notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.form-testing-notes p {
+  max-width: 850px;
+  margin-top: 16px;
+}
+.signup-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.signup-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+.signup-dialog .form-actions button,
+.signup-review-trigger {
+  scroll-margin: 8px;
+}
+@media (max-width: 760px) {
+  .form-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .form-workspace form,
+  .signup-result,
+  .signup-dialog {
+    padding: 20px;
+  }
+}

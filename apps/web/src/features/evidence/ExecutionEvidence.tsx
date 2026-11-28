@@ -1,0 +1,167 @@
+import { useEffect, useState } from 'react';
+import {
+  evidenceLanes,
+  evidenceStatus,
+  maxEvidenceLength,
+  parseReviewedEvidence,
+  readReleaseRevision,
+  reviewedEvidenceFile,
+} from './reviewed-evidence';
+import type { ReviewedEvidence } from './reviewed-evidence';
+
+type EvidenceView =
+  | 'loading'
+  | 'missing'
+  | 'unavailable'
+  | {
+      releaseRevision: string;
+      summary: ReviewedEvidence;
+      status: ReturnType<typeof evidenceStatus>;
+    };
+
+const dateFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+});
+const evidenceLoadDeadline = 8_000;
+
+async function readJson(response: Response): Promise<unknown> {
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Evidence response unavailable');
+  }
+  const body = await response.text();
+  if (body.length > maxEvidenceLength) throw new Error('Evidence response too large');
+  return JSON.parse(body);
+}
+
+async function loadEvidence(signal: AbortSignal): Promise<EvidenceView> {
+  const base = import.meta.env.BASE_URL;
+  const options = { signal, cache: 'no-store', redirect: 'error' } as const;
+  const response = await fetch(`${base}${reviewedEvidenceFile}`, options);
+  if (response.status === 404) return 'missing';
+  // A Vite fallback can return the app document for a file absent from a local build.
+  if (response.ok && response.headers.get('content-type')?.includes('text/html')) return 'missing';
+  const summary = parseReviewedEvidence(await readJson(response));
+  const release = await fetch(`${base}release.json`, options);
+  const releaseRevision = readReleaseRevision(await readJson(release), base);
+  const htmlRevision = document
+    .querySelector('meta[name="jl-release-revision"]')
+    ?.getAttribute('content');
+  if (!releaseRevision || htmlRevision !== releaseRevision) return 'unavailable';
+  return { releaseRevision, summary, status: evidenceStatus(summary, releaseRevision, Date.now()) };
+}
+
+export function ExecutionEvidence() {
+  const [view, setView] = useState<EvidenceView>('loading');
+  useEffect(() => {
+    const controller = new AbortController();
+    const deadline = window.setTimeout(() => {
+      controller.abort();
+      setView('unavailable');
+    }, evidenceLoadDeadline);
+    function stop() {
+      window.clearTimeout(deadline);
+      controller.abort();
+    }
+    void loadEvidence(controller.signal)
+      .then(
+        (result) => {
+          if (!controller.signal.aborted) setView(result);
+        },
+        () => {
+          if (!controller.signal.aborted) setView('unavailable');
+        },
+      )
+      .finally(stop);
+    return stop;
+  }, []);
+
+  const summary = typeof view === 'object' ? view.summary : null;
+  const status =
+    typeof view === 'object'
+      ? view.status
+      : view === 'loading'
+        ? 'Checking for public results…'
+        : 'Public results unavailable';
+
+  return (
+    <section className="evidence-section" aria-labelledby="evidence-heading">
+      <div>
+        <p className="eyebrow">Execution evidence</p>
+        <h2 id="evidence-heading">Current test coverage</h2>
+      </div>
+      <div className="evidence-state">
+        <p role="status" className="status-label">
+          {status}
+        </p>
+        {view === 'missing' && <p>No reviewed run is attached to this build.</p>}
+        {view === 'unavailable' && (
+          <p>The run summary or the build revision could not be verified.</p>
+        )}
+        {summary && typeof view === 'object' && (
+          <>
+            <p>Foundation quality · {summary.runner}</p>
+            <dl className="run-details">
+              <div>
+                <dt>Run revision</dt>
+                <dd>
+                  <code>{summary.revision}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Build revision</dt>
+                <dd>
+                  <code>{view.releaseRevision}</code>
+                </dd>
+              </div>
+              <div>
+                <dt>Started (UTC)</dt>
+                <dd>
+                  <time dateTime={summary.startedAt}>
+                    {dateFormat.format(new Date(summary.startedAt))}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Completed (UTC)</dt>
+                <dd>
+                  <time dateTime={summary.completedAt}>
+                    {dateFormat.format(new Date(summary.completedAt))}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Duration</dt>
+                <dd>
+                  {Math.ceil(
+                    (Date.parse(summary.completedAt) - Date.parse(summary.startedAt)) / 1000,
+                  )}{' '}
+                  seconds
+                </dd>
+              </div>
+            </dl>
+            {summary.lanes.length > 0 && (
+              <ul className="run-lanes" role="list" aria-label="Suite results">
+                {summary.lanes.map(({ id, passed, failed, flaky, skipped }) => (
+                  <li key={id}>
+                    <strong>{evidenceLanes[id]}</strong>
+                    <span>
+                      {passed} passed · {failed} failed · {flaky} flaky · {skipped} skipped
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <a
+              className="text-link"
+              href={`https://github.com/${summary.repository}/actions/runs/${summary.runId}/attempts/${summary.attempt}`}
+            >
+              View GitHub Actions run
+            </a>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

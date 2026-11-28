@@ -1,0 +1,310 @@
+.playground-introduction {
+  padding-block: 52px 44px;
+}
+.playground-introduction h1 {
+  margin-block: 20px 22px;
+  font-size: clamp(38px, 4.5vw, 62px);
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+}
+.playground-introduction .hero-introduction {
+  max-width: 660px;
+  font-size: 17px;
+  color: var(--muted);
+}
+.playground-start {
+  margin-top: 18px;
+}
+.playground-start svg,
+.playground-scope summary svg {
+  flex-shrink: 0;
+}
+.playground-scope {
+  margin-bottom: 20px;
+  padding-inline: 16px;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.playground-scope summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.playground-scope summary::-webkit-details-marker {
+  display: none;
+}
+.playground-scope[open] summary svg {
+  transform: rotate(180deg);
+}
+.playground-scope ul {
+  border-top: 1px solid var(--faint);
+  padding-bottom: 8px;
+}
+.exercise-catalog {
+  border-top: 1px solid var(--faint);
+  padding-top: 34px;
+}
+.catalog-intro {
+  max-width: 780px;
+}
+.catalog-intro h2,
+.playground-approach h2 {
+  font: 400 31px/1.3 var(--font-serif);
+  letter-spacing: -0.025em;
+  margin-block: 14px;
+}
+.catalog-intro h2 {
+  margin-top: 0;
+}
+.area-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 28px 20px;
+}
+.area-picker button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 18px 20px;
+  min-width: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--faint);
+  border-radius: 4px;
+}
+.area-picker button:hover {
+  background: var(--surface);
+}
+.area-picker button[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.area-index {
+  font:
+    10px ui-monospace,
+    Consolas,
+    monospace;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.area-picker strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.area-picker small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin-top: 5px;
+}
+.area-picker svg {
+  position: absolute;
+  right: 17px;
+  top: 16px;
+  opacity: 0;
+}
+.area-picker button[aria-pressed='true'] svg {
+  opacity: 1;
+}
+.area-detail {
+  scroll-margin-top: 24px;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  padding: 30px 34px 0;
+}
+.area-introduction {
+  max-width: 760px;
+}
+.area-introduction h3 {
+  font-size: 27px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  margin-block: 12px;
+}
+.area-introduction > p {
+  color: var(--muted);
+  font-size: 15px;
+}
+.exercise-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin-block: 28px;
+}
+.exercise-list dt {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.exercise-list dd {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--muted);
+  margin: 0;
+}
+.exercise-notes {
+  border-top: 1px solid var(--faint);
+}
+.exercise-notes summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding-block: 20px;
+  cursor: pointer;
+  font-size: 14px;
+  list-style: none;
+}
+.exercise-notes summary::-webkit-details-marker {
+  display: none;
+}
+.exercise-notes summary svg {
+  flex-shrink: 0;
+}
+.exercise-notes[open] summary svg {
+  transform: rotate(180deg);
+}
+.exercise-note-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 50px;
+  padding-bottom: 24px;
+}
+.exercise-note-columns h4 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.exercise-note-columns ul {
+  padding-left: 18px;
+  margin: 0;
+  list-style: disc;
+}
+.exercise-note-columns li + li {
+  margin-top: 8px;
+}
+.exercise-note-columns li,
+.exercise-note-columns p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+.playground-approach {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 70px;
+  padding-block: 42px;
+  border-bottom: 1px solid var(--faint);
+}
+.playground-approach h2 {
+  max-width: 400px;
+}
+.playground-approach > div:last-child p {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+.playground-approach > div:last-child p + p {
+  margin-top: 16px;
+}
+@media (max-width: 1000px) {
+  .playground-introduction,
+  .playground-approach {
+    gap: 36px;
+  }
+  .area-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .playground-introduction {
+    padding-block: 26px;
+  }
+  .playground-introduction h1 {
+    margin-block: 10px 14px;
+    font-size: clamp(32px, 8vw, 42px);
+  }
+  .exercise-catalog {
+    padding-top: 22px;
+  }
+  .playground-scope {
+    max-width: 540px;
+  }
+  .area-picker {
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .area-picker button {
+    padding: 14px;
+  }
+  .area-picker strong {
+    font-size: 14px;
+  }
+  .area-picker small {
+    font-size: 11px;
+  }
+  .area-detail {
+    padding: 24px 20px 0;
+  }
+  .area-introduction h3 {
+    font-size: 25px;
+  }
+  .exercise-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .exercise-note-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .playground-approach {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding-block: 32px;
+  }
+  .catalog-intro h2,
+  .playground-approach h2 {
+    font-size: 28px;
+  }
+}
+.run-details {
+  display: grid;
+  gap: 8px;
+  margin-block: 16px;
+  font-size: 0.875rem;
+}
+.run-details dt {
+  color: var(--muted);
+}
+.run-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.run-lanes {
+  display: grid;
+  gap: 9px;
+  margin-block: 14px;
+  font-size: 0.875rem;
+}
+.run-lanes li {
+  display: grid;
+  gap: 2px;
+  padding-block: 8px;
+  border-top: 1px solid var(--faint);
+}
+.run-lanes li span {
+  color: var(--muted);
+}

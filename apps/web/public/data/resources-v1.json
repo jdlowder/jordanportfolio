@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "resources": [
+    { "id": "R-001", "title": "API response checks", "category": "API", "minutes": 30 },
+    { "id": "R-002", "title": "Accessible forms", "category": "Accessibility", "minutes": 45 },
+    { "id": "R-003", "title": "Browser navigation", "category": "Browser", "minutes": 20 },
+    { "id": "R-004", "title": "API authentication", "category": "API", "minutes": 45 },
+    { "id": "R-005", "title": "Keyboard navigation", "category": "Accessibility", "minutes": 20 },
+    { "id": "R-006", "title": "Browser storage", "category": "Browser", "minutes": 30 },
+    { "id": "R-007", "title": "API error recovery", "category": "API", "minutes": 20 },
+    { "id": "R-008", "title": "Accessible tables", "category": "Accessibility", "minutes": 30 },
+    { "id": "R-009", "title": "Browser downloads", "category": "Browser", "minutes": 45 },
+    { "id": "R-010", "title": "Contract validation", "category": "API", "minutes": 60 },
+    { "id": "R-011", "title": "Focus management", "category": "Accessibility", "minutes": 45 },
+    { "id": "R-012", "title": "Browser permissions", "category": "Browser", "minutes": 60 }
+  ]
+}

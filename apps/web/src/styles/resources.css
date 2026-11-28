@@ -1,0 +1,317 @@
+.resource-exercise {
+  padding-block: 36px 70px;
+}
+.resource-header {
+  max-width: 800px;
+  margin-block: 32px;
+}
+.resource-header h1 {
+  font-size: clamp(36px, 5vw, 58px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  margin-block: 16px;
+}
+.resource-note {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 12px;
+}
+.resource-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 18px;
+  padding: 24px;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.resource-filters > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.resource-filters label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.resource-filters input,
+.resource-filters select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.resource-summary {
+  margin-block: 28px 16px;
+  font-weight: 600;
+}
+.inventory-records {
+  outline: 1px solid var(--faint);
+  border-radius: 6px;
+}
+.inventory-scroll {
+  --inventory-min-row-height: 3.5rem;
+  --inventory-row-height: var(--inventory-min-row-height);
+  overflow-y: auto;
+  overflow-anchor: none;
+}
+.inventory-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.inventory-records li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 16px;
+  border-block-end: 1px solid var(--faint);
+}
+.inventory-records li > * {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.inventory-scroll > ol > li {
+  block-size: var(--inventory-row-height);
+}
+.inventory-scroll strong {
+  font-variant-numeric: tabular-nums;
+}
+.inventory-measurement {
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.inventory-measurement > li {
+  min-block-size: var(--inventory-min-row-height);
+}
+.inventory-pagination button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.resource-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+}
+.resource-table-scroll table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 620px;
+  text-align: left;
+  font-size: 14px;
+}
+.resource-table-scroll .capacity-table {
+  min-width: 420px;
+}
+.capacity-table td:last-child {
+  width: 48%;
+}
+.capacity-table input[type='text'] {
+  max-width: 8rem;
+}
+.resource-table-scroll caption {
+  text-align: left;
+  padding: 16px;
+  color: var(--muted);
+}
+.resource-table-scroll th,
+.resource-table-scroll td {
+  padding: 16px;
+  border-top: 1px solid var(--faint);
+}
+.resource-table-scroll thead {
+  background: var(--surface);
+}
+.resource-table-scroll th {
+  font-weight: 600;
+}
+.resource-table-scroll th button {
+  text-align: left;
+  padding: 4px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.resource-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+}
+.resource-pagination button {
+  border: 1px solid var(--faint);
+}
+.resource-pagination button:disabled {
+  opacity: 0.5;
+}
+.resource-error,
+.resource-empty {
+  padding: 24px;
+  margin-block: 24px;
+  background: var(--surface);
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+}
+.resource-error button {
+  margin-top: 16px;
+}
+.resource-testing-notes {
+  border-top: 1px solid var(--faint);
+  margin-top: 32px;
+  padding-top: 24px;
+}
+.resource-testing-notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.resource-testing-notes p {
+  max-width: 850px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.csv-start,
+.csv-picker {
+  padding: 24px;
+  margin-block: 24px;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.csv-start h2 {
+  margin-bottom: 12px;
+}
+.csv-start > a {
+  margin-top: 20px;
+}
+.csv-picker {
+  border: 1px dashed var(--muted);
+}
+#csv-drop-hint {
+  margin-bottom: 8px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.csv-picker label {
+  display: block;
+  font-weight: 600;
+}
+.csv-picker input {
+  display: block;
+  width: 100%;
+  margin-block: 16px;
+  font: inherit;
+  color: var(--ink);
+}
+.csv-picker input::file-selector-button {
+  padding: 12px;
+  margin-right: 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.csv-export {
+  margin-block: 20px;
+}
+.csv-export .text-link {
+  display: inline-block;
+  margin-top: 12px;
+}
+.csv-filename {
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+.csv-preview {
+  max-height: 520px;
+}
+.csv-title {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 400px;
+}
+
+.resource-preview {
+  margin-block: 28px;
+  padding: 20px;
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.resource-preview-header,
+.resource-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.resource-preview h2 {
+  font-size: 24px;
+}
+.resource-preview iframe {
+  display: block;
+  width: 100%;
+  height: 480px;
+  border: 1px solid var(--faint);
+  border-radius: 4px;
+  margin-top: 20px;
+  background: var(--paper);
+}
+body:has(.resource-detail-document) {
+  min-width: 0;
+}
+.resource-detail-document {
+  max-width: 780px;
+  padding: 24px;
+  margin-inline: auto;
+}
+.resource-detail-header {
+  border-bottom: 1px solid var(--faint);
+  padding-bottom: 16px;
+}
+.resource-detail-document h1 {
+  font-size: clamp(26px, 4vw, 40px);
+  line-height: 1.2;
+  margin-block: 24px;
+}
+.resource-detail-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 32px;
+}
+.resource-detail-values dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.resource-detail-values dd {
+  font-weight: 600;
+}
+.resource-review-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.resource-review-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.resource-detail-document footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--faint);
+  font-size: 14px;
+}

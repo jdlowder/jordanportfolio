@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "resources": [
+    { "id": "R-301", "title": "Status code matrix", "category": "API", "minutes": 30 },
+    { "id": "R-302", "title": "Payload contract review", "category": "API", "minutes": 20 }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "resources": [
+    { "id": "R-201", "title": "Focus return checklist", "category": "Browser", "minutes": 25 },
+    { "id": "R-202", "title": "Tabbed preview walkthrough", "category": "Browser", "minutes": 15 }
+  ]
+}

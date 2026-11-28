@@ -1,0 +1,227 @@
+import { scanAccessibility } from '../fixtures/accessibility';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const revision = '1234567890abcdef1234567890abcdef12345678';
+const otherRevision = 'abcdef1234567890abcdef1234567890abcdef12';
+const observedAt = new Date('2026-11-25T19:00:00Z');
+const fixture = {
+  version: 1,
+  revision,
+  repository: 'synthetic-owner/example-portfolio',
+  runId: '12345',
+  attempt: 2,
+  runner: 'ubuntu-24.04',
+  startedAt: '2026-11-25T18:00:00.000Z',
+  completedAt: '2026-11-25T18:01:00.000Z',
+  outcome: 'completed',
+  lanes: [{ id: 'chromium', passed: 24, failed: 0, flaky: 0, skipped: 0 }],
+};
+
+function evidencePanel(page: Page) {
+  return page.getByRole('region', { name: 'Current test coverage' });
+}
+
+async function stampEvidenceDocument(page: Page, documentRevision: string) {
+  await page.route('**/lab', async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(
+      '</head>',
+      `<meta name="jl-release-revision" content="${documentRevision}" /></head>`,
+    );
+    await route.fulfill({ response, body: html });
+  });
+}
+
+async function provideEvidence(
+  page: Page,
+  data: object,
+  releaseRevision = revision,
+  documentRevision = releaseRevision,
+) {
+  await page.clock.setFixedTime(observedAt);
+  await stampEvidenceDocument(page, documentRevision);
+  await page.route('**/reviewed-evidence.json', (route) => route.fulfill({ json: data }));
+  await page.route('**/release.json', (route) =>
+    route.fulfill({ json: { version: 1, base: '/', revision: releaseRevision } }),
+  );
+}
+
+test('matching run evidence exposes the exact release, counts and attempt link', async ({
+  page,
+}) => {
+  await page.clock.install({ time: observedAt });
+  await provideEvidence(page, fixture);
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+  await expect(panel.getByText('Foundation quality · ubuntu-24.04')).toBeVisible();
+  await expect(panel.getByText(revision, { exact: true })).toHaveCount(2);
+  await expect(panel.getByText('24 passed · 0 failed · 0 flaky · 0 skipped')).toBeVisible();
+  await expect(panel.getByText('60 seconds', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveAttribute(
+    'href',
+    'https://github.com/synthetic-owner/example-portfolio/actions/runs/12345/attempts/2',
+  );
+  await page.clock.runFor(8000);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+});
+
+test('evidence from a different build remains visible without a passing status @critical', async ({
+  page,
+}) => {
+  await provideEvidence(page, fixture, otherRevision);
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Run revision differs from this build');
+  await expect(panel.getByText(revision, { exact: true })).toBeVisible();
+  await expect(panel.getByText(otherRevision, { exact: true })).toBeVisible();
+});
+
+test('two matching stale sidecars cannot claim a pass for a different document revision', async ({
+  page,
+}) => {
+  await provideEvidence(page, fixture, revision, otherRevision);
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+});
+
+test('evidence at the age limit is marked out of date', async ({ page }) => {
+  await provideEvidence(page, {
+    ...fixture,
+    startedAt: '2026-11-11T18:59:00.000Z',
+    completedAt: '2026-11-11T19:00:00.000Z',
+  });
+  await page.goto('/lab');
+  await expect(evidencePanel(page).getByRole('status')).toHaveText('Run results are out of date');
+});
+
+for (const [name, lane, status] of [
+  ['failed', { passed: 23, failed: 1, flaky: 0, skipped: 0 }, 'Checks failed'],
+  ['flaky', { passed: 23, failed: 0, flaky: 1, skipped: 0 }, 'Flaky checks reported'],
+  ['skipped', { passed: 23, failed: 0, flaky: 0, skipped: 1 }, 'Checks completed with skips'],
+] as const) {
+  test(`${name} runs report their actual disposition`, async ({ page }) => {
+    await provideEvidence(page, { ...fixture, lanes: [{ id: 'chromium', ...lane }] });
+    await page.goto('/lab');
+    const panel = evidencePanel(page);
+    await expect(panel.getByRole('status')).toHaveText(status);
+    await expect(
+      panel.getByText(
+        `${lane.passed} passed · ${lane.failed} failed · ${lane.flaky} flaky · ${lane.skipped} skipped`,
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+}
+
+test('an infrastructure failure without completed suites retains provenance with no test totals', async ({
+  page,
+}) => {
+  await provideEvidence(page, { ...fixture, outcome: 'infrastructure-failure', lanes: [] });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Run evidence is incomplete');
+  await expect(panel.getByRole('list', { name: 'Suite results' })).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toBeVisible();
+});
+
+test('an incomplete run preserves confirmed passing counts without claiming an overall pass', async ({
+  page,
+}) => {
+  await provideEvidence(page, { ...fixture, outcome: 'infrastructure-failure' });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Run evidence is incomplete');
+  await expect(
+    panel.getByText('24 passed · 0 failed · 0 flaky · 0 skipped', { exact: true }),
+  ).toBeVisible();
+});
+
+test('an incomplete matrix is unavailable even when every reported case passed @fault', async ({
+  page,
+}) => {
+  await provideEvidence(page, {
+    ...fixture,
+    lanes: [
+      ...fixture.lanes,
+      { id: 'critical-chromium', passed: 14, failed: 0, flaky: 0, skipped: 0 },
+    ],
+  });
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+});
+
+test('missing release provenance leaves a valid summary unavailable', async ({ page }) => {
+  await page.route('**/reviewed-evidence.json', (route) => route.fulfill({ json: fixture }));
+  await page.route('**/release.json', (route) => route.fulfill({ status: 404 }));
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(
+    panel.getByText('The run summary or the build revision could not be verified.'),
+  ).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+});
+
+test('a slow summary and stalled revision share one evidence deadline @critical @fault', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(observedAt.valueOf() - 60_000) });
+  await page.clock.pauseAt(observedAt);
+  await stampEvidenceDocument(page, revision);
+  let respondToSummary = () => {};
+  const summaryHeld = new Promise<void>((resolve) => {
+    respondToSummary = resolve;
+  });
+  let respondToRelease = () => {};
+  const releaseHeld = new Promise<void>((resolve) => {
+    respondToRelease = resolve;
+  });
+  await page.route('**/reviewed-evidence.json', async (route) => {
+    await summaryHeld;
+    if (!route.request().failure()) await route.fulfill({ json: fixture });
+  });
+  await page.route('**/release.json', async (route) => {
+    await releaseHeld;
+    if (!route.request().failure())
+      await route.fulfill({ json: { version: 1, base: '/', revision } });
+  });
+  try {
+    await page.goto('/lab');
+    const panel = evidencePanel(page);
+    await expect(panel.getByRole('status')).toHaveText('Checking for public results…');
+    await page.clock.runFor(6000);
+    const release = page.waitForRequest((request) => request.url().endsWith('/release.json'));
+    respondToSummary();
+    await release;
+    await page.clock.runFor(1999);
+    await expect(panel.getByRole('status')).toHaveText('Checking for public results…');
+    let releaseCanceled = false;
+    page.on('requestfailed', (request) => {
+      if (request.url().endsWith('/release.json')) releaseCanceled = true;
+    });
+    await page.clock.runFor(1);
+    await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+    await expect.poll(() => releaseCanceled).toBe(true);
+    await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Start with Input essentials' })).toBeEnabled();
+  } finally {
+    respondToSummary();
+    respondToRelease();
+  }
+});
+
+test('reviewed evidence remains readable at a 320px dark viewport @a11y', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await provideEvidence(page, fixture);
+  await page.goto('/lab');
+  const panel = evidencePanel(page);
+  await expect(panel.getByRole('status')).toHaveText('Checks passed');
+  expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect((await scanAccessibility(page, { scope: '.evidence-section' })).violations).toEqual([]);
+});

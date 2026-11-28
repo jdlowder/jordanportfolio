@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.cache/
+.tools/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+playwright/.auth/
+*.tsbuildinfo
+*.log
+*.db
+*.db-*
+*.sqlite*
+.DS_Store
+Thumbs.db

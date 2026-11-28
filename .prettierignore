@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.cache/
+.tools/
+playwright-report/
+test-results/
+package-lock.json

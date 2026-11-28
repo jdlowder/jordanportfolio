@@ -1,0 +1,31 @@
+.regional-controls {
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+  padding: clamp(16px, 3vw, 28px);
+}
+
+.regional-controls .form-field {
+  margin-top: 0;
+}
+
+.regional-status:not(:empty) {
+  margin-top: 16px;
+}
+
+.regional-sessions > li {
+  padding-block: 12px;
+  border-top: 1px solid var(--faint);
+}
+
+.regional-sessions {
+  margin-top: 16px;
+}
+
+.regional-sessions strong {
+  display: block;
+  font-weight: 600;
+}
+
+.regional-sessions time {
+  color: var(--muted);
+}
