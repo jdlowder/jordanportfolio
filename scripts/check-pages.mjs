@@ -350,10 +350,15 @@ async function checkBuild(page, site, files) {
   const attendanceUrl = url(`${attendanceRoute}?from=2028-02-29&through=2028-02-29`);
   await page.goto(attendanceUrl);
   await expect(page.getByRole('heading', { name: 'Workshop attendance' })).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('2 sessions · 27 of 32 seats filled.');
+  const attendanceResults = page.getByRole('heading', { name: 'Report results', exact: true });
+  await expect(attendanceResults).toHaveAccessibleDescription(
+    '2 sessions · 27 of 32 seats filled.',
+  );
   await page.reload();
   await expect(page).toHaveURL(attendanceUrl);
-  await expect(page.getByRole('status')).toHaveText('2 sessions · 27 of 32 seats filled.');
+  await expect(attendanceResults).toHaveAccessibleDescription(
+    '2 sessions · 27 of 32 seats filled.',
+  );
 
   const missingAsset = await page.request.get(url('assets/nonexistent.js'));
   expect(missingAsset.status()).toBe(404);

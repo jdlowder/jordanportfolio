@@ -282,7 +282,9 @@ test('NETWORK-03 a stalled resource body times out and keyboard retry keeps filt
     expect((await headers).status()).toBe(200);
     await page.getByLabel('Search title or ID').fill('unapplied draft');
     await page.clock.runFor(4999);
-    await expect(page.getByText('Loading resources…', { exact: true })).toBeVisible();
+    const loadingStatus = page.getByRole('status').filter({ hasText: 'Loading resources…' });
+    await expect(loadingStatus).toBeVisible();
+    const statusNode = await loadingStatus.elementHandle();
     expect(closed).toBe(false);
 
     await page.clock.runFor(1);
@@ -291,9 +293,19 @@ test('NETWORK-03 a stalled resource body times out and keyboard retry keeps filt
     );
     await expect.poll(() => closed).toBe(true);
     await expect(page.getByRole('table')).toHaveCount(0);
+    expect(await statusNode.evaluate((node) => [node.isConnected, node.textContent])).toEqual([
+      true,
+      '',
+    ]);
 
     await page.getByRole('button', { name: 'Retry loading' }).press('Enter');
     await expect(ids(page)).toHaveText(['R-010', 'R-004', 'R-001', 'R-007']);
+    const restoredStatus = page.getByRole('status').filter({ hasText: 'resources ·' });
+    await expect(restoredStatus).toHaveText('4 resources · 155 minutes total across all matches');
+    expect(await restoredStatus.evaluate((node, original) => node === original, statusNode)).toBe(
+      true,
+    );
+    await statusNode.dispose();
     await expect(page.getByRole('heading', { name: 'Resource library', level: 1 })).toBeFocused();
     await expect(page.getByLabel('Search title or ID')).toHaveValue('unapplied draft');
     await expect(page).toHaveURL(location);

@@ -129,7 +129,16 @@ export function ResourceLibraryPage() {
       <p className="resource-note" role="status">
         {notice}
       </p>
-      {load.status === 'loading' && <p role="status">Loading resources…</p>}
+      <p
+        role="status"
+        className={result ? 'resource-summary' : load.status === 'failed' ? 'sr-only' : undefined}
+      >
+        {result
+          ? `${result.count} resources · ${result.minutes} minutes total across all matches`
+          : load.status === 'loading'
+            ? 'Loading resources…'
+            : ''}
+      </p>
       {load.status === 'failed' && (
         <div className="resource-error">
           <p role="alert">Resources could not be loaded. Your filters are kept. Try again.</p>
@@ -147,9 +156,6 @@ export function ResourceLibraryPage() {
       )}
       {result && (
         <>
-          <p className="resource-summary" role="status">
-            {result.count} resources · {result.minutes} minutes total across all matches
-          </p>
           <div className="csv-export">
             <CsvDownload
               text={serializeResourceCsv(result.matching)}

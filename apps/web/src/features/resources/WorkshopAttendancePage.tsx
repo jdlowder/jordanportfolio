@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
 import { CsvDownload } from './CsvDownload';
 import {
@@ -111,19 +111,46 @@ function AttendanceFilters({
 
 export function WorkshopAttendancePage() {
   const [params, setParams] = useSearchParams();
+  const { key: locationKey } = useLocation();
+  const navigationType = useNavigationType();
   const range = readAttendanceRange(params);
   const canonical = writeAttendanceRange(range);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef<string | null>(null);
+  const previousRange = useRef(canonical);
+  const [historyAnnouncement, setHistoryAnnouncement] = useState('');
   const { rows, totals, csv } = reportAttendance(range);
+  const summary = totals.sessions
+    ? `${totals.sessions} ${totals.sessions === 1 ? 'session' : 'sessions'} · ${totals.attended} of ${totals.seats} seats filled.`
+    : 'No sessions in this range.';
 
   useEffect(() => {
     if (params.toString() !== canonical) setParams(canonical, { replace: true });
   }, [canonical, params, setParams]);
 
+  useLayoutEffect(() => {
+    const requested = pendingFocus.current;
+    pendingFocus.current = null;
+    const changed = previousRange.current !== canonical;
+    previousRange.current = canonical;
+    // History changes the report without moving focus to the heading.
+    setHistoryAnnouncement(
+      navigationType === 'POP' && changed
+        ? `Restored ${range.from} through ${range.through}. ${summary}`
+        : '',
+    );
+    if (requested === canonical) resultHeading.current?.focus();
+  }, [canonical, locationKey, navigationType, range.from, range.through, summary]);
+
   function applyRange(next: AttendanceRange) {
     const query = writeAttendanceRange(next);
-    if (query !== canonical) setParams(query);
-    resultHeading.current?.focus();
+    if (query === canonical) {
+      setHistoryAnnouncement('');
+      resultHeading.current?.focus();
+      return;
+    }
+    pendingFocus.current = query;
+    setParams(query);
   }
 
   return (
@@ -140,17 +167,23 @@ export function WorkshopAttendancePage() {
         </p>
       </header>
       <AttendanceFilters key={canonical} range={range} onApply={applyRange} />
+      <p className="sr-only" role="status">
+        {historyAnnouncement}
+      </p>
       <section className="attendance-results" aria-labelledby="attendance-results">
-        <h2 id="attendance-results" ref={resultHeading} tabIndex={-1}>
+        <h2
+          id="attendance-results"
+          ref={resultHeading}
+          tabIndex={-1}
+          aria-describedby="attendance-summary"
+        >
           Report results
         </h2>
         <p>
           Applied dates <time>{range.from}</time> through <time>{range.through}</time>
         </p>
-        <p className="attendance-summary" role="status">
-          {totals.sessions
-            ? `${totals.sessions} ${totals.sessions === 1 ? 'session' : 'sessions'} · ${totals.attended} of ${totals.seats} seats filled.`
-            : 'No sessions in this range.'}
+        <p id="attendance-summary" className="attendance-summary">
+          {summary}
         </p>
         {rows.length > 0 && (
           <div

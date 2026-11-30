@@ -45,6 +45,8 @@ test('applied calendar dates include both ends and restore the same report throu
   await page.goto(leapDay);
   await expect(startDate(page)).toHaveValue('2028-02-29');
   await expect(endDate(page)).toHaveValue('2028-02-29');
+  const historyStatus = page.getByRole('status');
+  await expect(historyStatus).toBeEmpty();
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['2', '27', '32']);
   await startDate(page).fill('2028-02-28');
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['2', '27', '32']);
@@ -52,13 +54,50 @@ test('applied calendar dates include both ends and restore the same report throu
   await expect(page).toHaveURL(`${route}?through=2028-02-29`);
   await expect(page.getByRole('heading', { name: 'Report results' })).toBeFocused();
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['3', '35', '44']);
+  await expect(historyStatus).toBeEmpty();
+  await download(page).focus();
   await page.goBack();
   await expect(page).toHaveURL(leapDay);
   await expect(startDate(page)).toHaveValue('2028-02-29');
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['2', '27', '32']);
+  await expect(download(page)).toBeFocused();
+  await expect(historyStatus).toHaveText(
+    'Restored 2028-02-29 through 2028-02-29. 2 sessions · 27 of 32 seats filled.',
+  );
   await page.reload();
   await expect(endDate(page)).toHaveValue('2028-02-29');
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['2', '27', '32']);
+  await expect(historyStatus).toBeEmpty();
+});
+
+test('applying and reapplying dates focuses the current result summary @critical', async ({
+  page,
+}) => {
+  await page.goto(route);
+  const heading = page.getByRole('heading', { name: 'Report results', exact: true });
+  const readSummaryAtFocus = await heading.evaluateHandle((element) => {
+    const summaries: string[] = [];
+    element.addEventListener('focus', () => {
+      const description = element.getAttribute('aria-describedby');
+      summaries.push(description ? (document.getElementById(description)?.textContent ?? '') : '');
+    });
+    return summaries;
+  });
+  await startDate(page).fill('2028-02-29');
+  await endDate(page).fill('2028-02-29');
+  await apply(page).press('Enter');
+  await expect(page).toHaveURL(leapDay);
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription('2 sessions · 27 of 32 seats filled.');
+  await apply(page).press('Enter');
+  await expect(heading).toBeFocused();
+  expect(await readSummaryAtFocus.jsonValue()).toEqual([
+    '2 sessions · 27 of 32 seats filled.',
+    '2 sessions · 27 of 32 seats filled.',
+  ]);
+  await readSummaryAtFocus.dispose();
+  await page.goBack();
+  await expect(page).toHaveURL(route);
 });
 
 test('invalid date drafts keep the applied rows and reset restores the published date window', async ({
@@ -79,6 +118,9 @@ test('invalid date drafts keep the applied rows and reset restores the published
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['6', '50', '74']);
   await reset(page).press('Enter');
   await expect(page.getByRole('heading', { name: 'Report results' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Report results' })).toHaveAccessibleDescription(
+    '6 sessions · 50 of 74 seats filled.',
+  );
   await expect(startDate(page)).toHaveValue('2028-02-28');
   await expect(endDate(page)).toHaveValue('2028-03-03');
   await expect(endDate(page)).not.toHaveAttribute('aria-invalid');
@@ -118,7 +160,9 @@ test('a day with no sessions has an explicit empty result and a header-only CSV'
   page,
 }, testInfo) => {
   await page.goto(`${route}?from=2028-03-02&through=2028-03-02`);
-  await expect(page.getByRole('status')).toHaveText('No sessions in this range.');
+  await expect(page.getByRole('heading', { name: 'Report results' })).toHaveAccessibleDescription(
+    'No sessions in this range.',
+  );
   await expect(table(page)).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await download(page).click();
