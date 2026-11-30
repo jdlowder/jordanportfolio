@@ -10,7 +10,12 @@ import {
   reviewedEvidenceFile,
 } from '../apps/web/src/features/evidence/reviewed-evidence.ts';
 import { validatePagesBase, validatePagesRevision } from './pages-options.mjs';
-import { pageDocuments, verifyPagesInventory, verifyPublicInventory } from './pages-inventory.mjs';
+import {
+  pageDocuments,
+  renderPageDocument,
+  verifyPagesInventory,
+  verifyPublicInventory,
+} from './pages-inventory.mjs';
 
 const {
   values: { base, smoke, revision, evidence },
@@ -61,34 +66,12 @@ const template =
         '</head>',
         `  <meta name="jl-release-revision" content="${revision}" />\n  </head>`,
       );
-const titleTag = /<title>[^<]*<\/title>/;
-const descriptionTag = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/;
-if (!titleTag.test(template) || !descriptionTag.test(template)) {
-  throw new Error('Build template is missing a title or description.');
-}
-
 const files = pageDocuments(rows);
 
-function escapeMarkup(value) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
-for (const [path, { title, description }] of files) {
+for (const [path, metadata] of files) {
   const file = join(dist, path);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(
-    file,
-    template
-      .replace(titleTag, () => `<title>${escapeMarkup(title)}</title>`)
-      .replace(
-        descriptionTag,
-        () => `<meta name="description" content="${escapeMarkup(description)}" />`,
-      ),
-  );
+  await writeFile(file, renderPageDocument(template, metadata));
 }
 
 await writeFile(

@@ -34,7 +34,7 @@
     "test:pages:inventory": "node --test tests/pages/artifact-inventory.test.mjs",
     "test:pages:deployed": "node scripts/check-deployed-pages.mjs",
     "test:pages:rollback": "node scripts/rehearse-pages-rollback.mjs",
-    "test:evidence": "node --test tests/evidence/prepare-reviewed-evidence.test.mjs",
+    "test:evidence": "node --test tests/evidence/prepare-reviewed-evidence.test.mjs tests/evidence/check-reviewed-evidence-artifact.test.mjs",
     "test:api": "node --test tests/api/*.test.ts",
     "test:review-browser": "playwright test --config playwright.review.config.ts",
     "test:shard-report": "node --test tests/evidence/verify-shard-report.test.mjs",

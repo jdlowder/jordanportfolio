@@ -2,12 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
-import { kitOptions, readSavedKitList, replaceSavedKitList } from './saved-kit-list';
+import {
+  kitOptions,
+  readSavedKitList,
+  replaceSavedKitList,
+  sameKitSnapshot,
+  savedKitUpdatesChannel,
+} from './saved-kit-list';
 import type { KitId, KitSnapshot } from './saved-kit-list';
 import '../../styles/forms.css';
 
 type WriteOperation = 'save' | 'reset';
 type Operation = 'load' | WriteOperation;
+const kitListChanged = 'kit-list-changed';
+
+function notifyOtherEditors(channel: BroadcastChannel | null) {
+  let temporarySender: BroadcastChannel | undefined;
+  try {
+    // A write can commit after the route has closed its listening channel.
+    const sender = channel ?? (temporarySender = new BroadcastChannel(savedKitUpdatesChannel));
+    sender.postMessage(kitListChanged);
+  } catch {
+    // A notification failure does not change the committed result.
+  } finally {
+    temporarySender?.close();
+  }
+}
 
 export function SavedKitListPage() {
   const [selection, setSelection] = useState<KitId[]>([]);
@@ -16,12 +36,25 @@ export function SavedKitListPage() {
   const [notice, setNotice] = useState('Checking for a saved list…');
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState<WriteOperation | null>(null);
+  const [otherTabUpdates, setOtherTabUpdates] = useState(0);
+  const [checkedUpdates, setCheckedUpdates] = useState(0);
+  const updates = useRef<BroadcastChannel | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const resetButton = useRef<HTMLButtonElement>(null);
   const saved = Array.isArray(baseline) ? baseline : null;
+  const otherTabChanged = otherTabUpdates !== checkedUpdates;
 
   useEffect(() => {
     let active = true;
+    try {
+      const channel = new BroadcastChannel(savedKitUpdatesChannel);
+      channel.onmessage = (event) => {
+        if (active && event.data === kitListChanged) setOtherTabUpdates((count) => count + 1);
+      };
+      updates.current = channel;
+    } catch {
+      // Save and Reset still check the durable snapshot when notifications are unavailable.
+    }
     async function restore() {
       try {
         const snapshot = await readSavedKitList();
@@ -42,6 +75,8 @@ export function SavedKitListPage() {
     void restore();
     return () => {
       active = false;
+      updates.current?.close();
+      updates.current = null;
     };
   }, []);
 
@@ -63,8 +98,10 @@ export function SavedKitListPage() {
       }
       setBaseline(snapshot);
       setConflict(null);
+      setCheckedUpdates(otherTabUpdates);
       if (!saving) setSelection([]);
       setNotice(saving ? 'Kit list saved.' : 'Saved kit list cleared.');
+      if (!sameKitSnapshot(baseline, snapshot)) notifyOtherEditors(updates.current);
     } catch {
       setNotice('');
       setError(
@@ -86,6 +123,7 @@ export function SavedKitListPage() {
       const snapshot = await readSavedKitList();
       setBaseline(snapshot);
       setConflict(null);
+      setCheckedUpdates(otherTabUpdates);
       setNotice(
         snapshot === 'invalid'
           ? 'The latest saved list is invalid. Your selection is unchanged.'
@@ -163,7 +201,7 @@ export function SavedKitListPage() {
             >
               Reset exercise
             </button>
-            {conflict && (
+            {(conflict || otherTabChanged) && (
               <button
                 type="button"
                 className="button button-secondary"
@@ -175,7 +213,9 @@ export function SavedKitListPage() {
             )}
           </div>
           <p role="status" className="field-hint">
-            {notice}
+            {otherTabChanged && !pending && !conflict
+              ? 'The saved kit list changed in another tab. Check the latest save.'
+              : notice}
           </p>
           {error && (
             <p role="alert" className="field-error">

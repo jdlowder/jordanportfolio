@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
@@ -19,7 +19,7 @@ export function ResourceLibraryPage() {
   const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const resetFocus = useRef(false);
+  const categoryInput = useRef<HTMLSelectElement>(null);
   const [notice, setNotice] = useState('');
   const result = load.status === 'ready' ? selectResources(load.resources, query) : null;
   const canonicalQuery = writeQuery({ ...query, page: result?.page ?? query.page }).toString();
@@ -29,12 +29,13 @@ export function ResourceLibraryPage() {
     if (params.toString() !== canonicalQuery) setParams(canonicalQuery, { replace: true });
   }, [canonicalQuery, params, setParams]);
 
-  useEffect(() => {
-    if (resetFocus.current) {
-      searchInput.current?.focus();
-      resetFocus.current = false;
-    }
-  }, [canonicalQuery]);
+  // Synchronize drafts when the applied filters change without replacing the focused control.
+  useLayoutEffect(() => {
+    if (searchInput.current && searchInput.current.value !== query.q)
+      searchInput.current.value = query.q;
+    if (categoryInput.current && categoryInput.current.value !== query.category)
+      categoryInput.current.value = query.category;
+  }, [query.q, query.category]);
 
   function update(next: ResourceQuery) {
     setNotice('');
@@ -77,12 +78,7 @@ export function ResourceLibraryPage() {
           sorting, and pagination happen in your browser.
         </p>
       </header>
-      <form
-        key={`${query.q}|${query.category}`}
-        className="resource-filters"
-        aria-label="Resource filters"
-        onSubmit={applyFilters}
-      >
+      <form className="resource-filters" aria-label="Resource filters" onSubmit={applyFilters}>
         <div>
           <label htmlFor="resource-search">Search title or ID</label>
           <input
@@ -96,7 +92,12 @@ export function ResourceLibraryPage() {
         </div>
         <div>
           <label htmlFor="resource-category">Category</label>
-          <select id="resource-category" name="category" defaultValue={query.category}>
+          <select
+            ref={categoryInput}
+            id="resource-category"
+            name="category"
+            defaultValue={query.category}
+          >
             <option value="">All categories</option>
             {categories.map((category) => (
               <option key={category}>{category}</option>
@@ -111,14 +112,10 @@ export function ResourceLibraryPage() {
           type="button"
           onClick={() => {
             setPreview(null);
-            resetFocus.current = params.size > 0;
             setParams(new URLSearchParams());
             // Reset unapplied edits too, including when the URL already has default values.
-            const form = searchInput.current?.form;
-            form?.reset();
             if (searchInput.current) searchInput.current.value = '';
-            const category = form?.elements.namedItem('category');
-            if (category instanceof HTMLSelectElement) category.value = '';
+            if (categoryInput.current) categoryInput.current.value = '';
             setNotice('Library reset to all resources in ID order.');
             searchInput.current?.focus();
           }}

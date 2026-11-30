@@ -5,7 +5,8 @@ import {
   reviewStatuses,
   type ReviewRecord,
 } from '@portfolio/shared/review-records';
-import { readReviewResponse, reviewDeadlineMs } from './review-response';
+import { readBoundedJson } from '../../app/read-bounded-json';
+import { reviewDeadlineMs } from './review-response';
 import { statusLabels } from './review-status-labels';
 
 export function ReviewStatusEditor({
@@ -61,7 +62,7 @@ export function ReviewStatusEditor({
       if (response.status !== 200 && response.status !== 409) {
         throw new Error('Review edit request failed.');
       }
-      const result = parseReviewRecordResponse(await readReviewResponse(response, 1024), record.id);
+      const result = parseReviewRecordResponse(await readBoundedJson(response, 1024), record.id);
       if (pending.current !== network) return;
       if (
         response.status === 200

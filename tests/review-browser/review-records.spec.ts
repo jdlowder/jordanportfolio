@@ -437,6 +437,69 @@ for (const fault of ['a failing HTTP response', 'an invalid collection'] as cons
   });
 }
 
+test('a failed refresh keeps the last rows read-only until a real retry loads the latest version @fault', async ({
+  page,
+  request,
+  reviewSite,
+}) => {
+  await page.goto(exercisePath);
+  await expect(rows(page)).toHaveText(expectedRows);
+
+  const endpoint = `${reviewSite.apiURL}${apiPath}/REV-101`;
+  const changed = await request.patch(endpoint, { data: { status: 'ready', version: 1 } });
+  expect(changed.status()).toBe(200);
+  expect(await changed.json()).toEqual({
+    synthetic: true,
+    record: { id: 'REV-101', title: 'Account form', status: 'ready', version: 2 },
+  });
+
+  let release = () => {};
+  const holdFailure = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**${apiPath}`,
+    async (route) => {
+      await holdFailure;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
+  const refresh = page.getByRole('button', { name: 'Refresh records' });
+  const edit = page.getByRole('button', { name: 'Edit status for REV-101' });
+  try {
+    await refresh.press('Enter');
+    await expect(page.getByRole('status')).toContainText('Refreshing review records.');
+    await expect(refresh).toBeFocused();
+    await expect(edit).toBeDisabled();
+    await expect(edit).not.toHaveAttribute('aria-disabled');
+    await expect(rows(page)).toHaveText(expectedRows);
+  } finally {
+    release();
+  }
+
+  const retry = page.getByRole('button', { name: 'Retry loading' });
+  await expect(page.getByRole('alert')).toContainText('The last loaded records are shown.');
+  await expect(rows(page)).toHaveText(expectedRows);
+  await expect(edit).toBeDisabled();
+  await expect(retry).toBeFocused();
+  await retry.press('Enter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(rows(page)).toHaveText(['Account form REV-101 · Ready', ...expectedRows.slice(1)]);
+  await expect(refresh).toBeFocused();
+  await expect(edit).toBeEnabled();
+  await edit.press('Enter');
+  const status = page.getByRole('combobox', { name: 'Review status' });
+  await expect(status).toHaveValue('ready');
+  await status.selectOption('needs-review');
+  await page.getByRole('button', { name: 'Save status' }).press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Saved status for REV-101.');
+  expect(await (await request.get(endpoint)).json()).toEqual({
+    synthetic: true,
+    record: { id: 'REV-101', title: 'Account form', status: 'needs-review', version: 3 },
+  });
+});
+
 test('a request that stalls remains loading until the eight-second deadline @fault', async ({
   page,
 }) => {
@@ -509,7 +572,8 @@ test('an oversized unfinished response closes without waiting for its deadline @
     );
     await page.getByRole('button', { name: 'Refresh records' }).press('Enter');
     await expect(page.getByRole('button', { name: 'Retry loading' })).toBeEnabled();
-    await expect(rows(page)).toHaveCount(0);
+    await expect(rows(page)).toHaveText(expectedRows);
+    await expect(page.getByRole('button', { name: 'Edit status for REV-101' })).toBeDisabled();
     await expect.poll(() => closed).toBe(true);
   } finally {
     const stopped = once(server, 'close');

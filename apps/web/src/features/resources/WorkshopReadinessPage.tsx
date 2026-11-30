@@ -8,7 +8,7 @@ import '../../styles/forms.css';
 type Run = { timer?: number; request?: AbortController };
 
 type Monitoring = {
-  phase: 'idle' | 'checking' | 'waiting' | 'failed' | 'ready';
+  phase: 'idle' | 'checking' | 'waiting' | 'paused' | 'failed' | 'ready';
   confirmed: readonly number[];
 };
 
@@ -26,7 +26,6 @@ export function WorkshopReadinessPage() {
   const active = useRef<Run | null>(null);
   const action = useRef<HTMLButtonElement>(null);
   const { phase, confirmed } = monitoring;
-  const actionAvailable = phase === 'idle' || phase === 'failed';
 
   useEffect(
     () => () => {
@@ -38,6 +37,7 @@ export function WorkshopReadinessPage() {
   );
 
   async function check(run: Run, previous: readonly number[]) {
+    if (active.current !== run) return;
     const request = new AbortController();
     run.request = request;
     const deadline = window.setTimeout(() => request.abort(), requestDeadline);
@@ -74,6 +74,23 @@ export function WorkshopReadinessPage() {
     }
   }
 
+  function toggleMonitoring() {
+    if (phase === 'ready') return;
+    const run = active.current;
+    if (phase === 'checking' || phase === 'waiting') {
+      if (!run) return;
+      active.current = null;
+      cancelRun(run);
+      setMonitoring((current) => ({ phase: 'paused', confirmed: current.confirmed }));
+    } else {
+      if (run) return;
+      const next: Run = {};
+      active.current = next;
+      void check(next, confirmed);
+    }
+    action.current?.focus();
+  }
+
   function reset() {
     const run = active.current;
     active.current = null;
@@ -86,8 +103,17 @@ export function WorkshopReadinessPage() {
     idle: 'Start monitoring to check workshop readiness.',
     checking: `Running check ${confirmed.length + 1} of ${stepLabels.length}…`,
     waiting: `${stepLabels[confirmed.length - 1]}. Next check in one second.`,
+    paused: `Monitoring paused. Resume to run check ${confirmed.length + 1} of ${stepLabels.length}.`,
     failed: '',
     ready: 'Workshop ready. Monitoring complete.',
+  }[phase];
+  const actionLabel = {
+    idle: 'Start monitoring',
+    checking: 'Pause monitoring',
+    waiting: 'Pause monitoring',
+    paused: 'Resume monitoring',
+    failed: 'Retry check',
+    ready: 'Monitoring complete',
   }[phase];
 
   return (
@@ -108,27 +134,21 @@ export function WorkshopReadinessPage() {
       <div className="form-workspace">
         <section className="signup-result" aria-labelledby="readiness-controls">
           <h2 id="readiness-controls">Readiness monitor</h2>
-          <p>Failed checks pause monitoring. Retry to pick up from the last confirmed result.</p>
+          <p>
+            Pause and resume without losing confirmed checks. Retry any failed check to continue.
+          </p>
           <div className="form-actions">
             <button
               ref={action}
               className="button button-primary readiness-action"
               type="button"
-              aria-disabled={!actionAvailable}
-              onClick={() => {
-                if (!actionAvailable || active.current) return;
-                const run: Run = {};
-                active.current = run;
-                void check(run, confirmed);
+              aria-disabled={phase === 'ready' || undefined}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && event.repeat) event.preventDefault();
               }}
+              onClick={toggleMonitoring}
             >
-              {phase === 'failed'
-                ? 'Retry check'
-                : phase === 'ready'
-                  ? 'Monitoring complete'
-                  : phase === 'idle'
-                    ? 'Start monitoring'
-                    : 'Monitoring…'}
+              {actionLabel}
             </button>
             <button className="button button-secondary" type="button" onClick={reset}>
               Reset exercise

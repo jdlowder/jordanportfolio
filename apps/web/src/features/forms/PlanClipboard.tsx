@@ -9,6 +9,7 @@ const copyMessages = {
 
 export function PlanClipboard({ workflow, checks }: { workflow: string; checks: string[] }) {
   const [copyState, setCopyState] = useState<keyof typeof copyMessages>('idle');
+  const writePending = useRef(false);
   const manual = useRef<HTMLDetailsElement>(null);
   const textField = useRef<HTMLTextAreaElement>(null);
   const plan = [
@@ -19,18 +20,22 @@ export function PlanClipboard({ workflow, checks }: { workflow: string; checks: 
   ].join('\n');
 
   async function copy(button: HTMLButtonElement) {
-    if (copyState === 'copying') return;
+    if (writePending.current) return;
+    writePending.current = true;
     setCopyState('copying');
     try {
       await navigator.clipboard.writeText(plan);
-      setCopyState('copied');
+      if (button.isConnected) setCopyState('copied');
     } catch {
+      if (!button.isConnected) return;
       setCopyState('failed');
       if (manual.current) manual.current.open = true;
       if (document.activeElement === button) {
         textField.current?.focus();
         textField.current?.select();
       }
+    } finally {
+      writePending.current = false;
     }
   }
 

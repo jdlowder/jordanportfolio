@@ -149,8 +149,10 @@ test('PLAN-08 print media shows only the completed plan, even in dark appearance
   await page.getByRole('checkbox', { name: 'Exact filtered rows' }).check();
   await reviewPlan(page).click();
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  const root = page.locator('html');
   await page.emulateMedia({ media: 'print' });
   await expect(navigation).toBeVisible();
+  await expect(root).toHaveCSS('color-scheme', 'dark');
   await page.emulateMedia({ media: 'screen' });
   await page.keyboard.press('Tab');
   await expect(back(page)).toBeFocused();
@@ -168,6 +170,8 @@ test('PLAN-08 print media shows only the completed plan, even in dark appearance
   await expect(checks).toHaveText(['Exact filtered rows', 'Pagination without duplicates']);
   await expect(checks.first()).toBeVisible();
   await expect(checks.last()).toBeVisible();
+  await expect(root).toHaveCSS('color-scheme', 'light');
+  await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(checks.first()).toHaveCSS('color', 'rgb(17, 17, 17)');
   await expect(navigation).toBeHidden();
@@ -181,6 +185,7 @@ test('PLAN-08 print media shows only the completed plan, even in dark appearance
   await expect(completedHeading).toHaveCSS('outline-style', 'solid');
   await expect(page.getByRole('button', { name: 'Print practice plan' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+  await expect(root).toHaveCSS('color-scheme', 'dark');
 });
 
 test('PLAN-09 keyboard copy writes the exact confirmed plan to Chromium’s clipboard', async ({
@@ -253,6 +258,53 @@ test('PLAN-10 clipboard denial offers the selected plan text and reset discards 
   await expect(page.getByRole('heading', { name: 'Choose a workflow' })).toBeFocused();
   await expect(copyPlan(page)).toHaveCount(0);
   await expect(text).toHaveCount(0);
+});
+
+test('PLAN-11 duplicate activation while copying makes one clipboard write @critical @fault', async ({
+  page,
+}) => {
+  await page.goto(path);
+  const clipboard = await page.evaluateHandle(() => {
+    const writes: string[] = [];
+    let finish: () => void = () => {};
+    const heldWrite = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText(text: string) {
+          writes.push(text);
+          return heldWrite;
+        },
+      },
+    });
+    return { writes, finish };
+  });
+  await account(page).check();
+  await continueToChecks(page).press('Enter');
+  await page.getByRole('checkbox', { name: 'Keyboard submission' }).check();
+  await reviewPlan(page).press('Enter');
+  await page.getByRole('button', { name: 'Create practice plan' }).press('Enter');
+  const copy = copyPlan(page);
+  await copy.focus();
+  await copy.evaluate((button) => {
+    if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a copy button.');
+    button.click();
+    button.click();
+  });
+  await expect(page.getByRole('status')).toHaveText('Copying practice plan…');
+  await expect(copy).toBeDisabled();
+  const contents = 'Practice test plan\nSynthetic workflow: Account form\n\n- Keyboard submission';
+  expect(await clipboard.evaluate(({ writes }) => writes)).toEqual([contents]);
+  await clipboard.evaluate(({ finish }) => finish());
+  await expect(page.getByRole('status')).toHaveText('Practice plan copied.');
+  await expect(copy).toBeEnabled();
+  await expect(copy).toBeFocused();
+  await copy.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Practice plan copied.');
+  expect(await clipboard.evaluate(({ writes }) => writes)).toEqual([contents, contents]);
+  await clipboard.dispose();
 });
 
 test('PLAN-AXE the check step error is accessible at 320px in dark mode @a11y', async ({

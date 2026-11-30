@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { readBoundedJson } from '../../app/read-bounded-json';
+import { playgroundEvidenceHeadingId } from '../../content/page-routes';
 import {
   evidenceLanes,
   evidenceStatus,
@@ -25,13 +27,15 @@ const dateFormat = new Intl.DateTimeFormat('en-US', {
 const evidenceLoadDeadline = 8_000;
 const evidenceClockCheckMs = 60_000;
 
-async function readJson(response: Response): Promise<unknown> {
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+function mediaType(response: Response) {
+  return response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+}
+
+function readEvidenceJson(response: Response): Promise<unknown> {
+  if (!response.ok || mediaType(response) !== 'application/json') {
     throw new Error('Evidence response unavailable');
   }
-  const body = await response.text();
-  if (body.length > maxEvidenceLength) throw new Error('Evidence response too large');
-  return JSON.parse(body);
+  return readBoundedJson(response, maxEvidenceLength);
 }
 
 async function loadEvidence(signal: AbortSignal): Promise<VerifiedRun | 'missing' | 'unavailable'> {
@@ -40,10 +44,10 @@ async function loadEvidence(signal: AbortSignal): Promise<VerifiedRun | 'missing
   const response = await fetch(`${base}${reviewedEvidenceFile}`, options);
   if (response.status === 404) return 'missing';
   // A Vite fallback can return the app document for a file absent from a local build.
-  if (response.ok && response.headers.get('content-type')?.includes('text/html')) return 'missing';
-  const summary = parseReviewedEvidence(await readJson(response));
+  if (response.ok && mediaType(response) === 'text/html') return 'missing';
+  const summary = parseReviewedEvidence(await readEvidenceJson(response));
   const release = await fetch(`${base}release.json`, options);
-  const releaseRevision = readReleaseRevision(await readJson(release), base);
+  const releaseRevision = readReleaseRevision(await readEvidenceJson(release), base);
   const htmlRevision = document
     .querySelector('meta[name="jl-release-revision"]')
     ?.getAttribute('content');
@@ -126,19 +130,21 @@ export function ExecutionEvidence() {
         : 'Public results unavailable';
 
   return (
-    <section className="evidence-section" aria-labelledby="evidence-heading">
+    <section className="evidence-section" aria-labelledby={playgroundEvidenceHeadingId}>
       <div>
         <p className="eyebrow">Execution evidence</p>
-        <h2 id="evidence-heading">Current test coverage</h2>
+        <h2 id={playgroundEvidenceHeadingId} tabIndex={-1}>
+          Current test coverage
+        </h2>
       </div>
       <div className="evidence-state">
-        <p role="status" className="status-label">
-          {status}
-        </p>
-        {view === 'missing' && <p>No reviewed run is attached to this build.</p>}
-        {view === 'unavailable' && (
-          <p>The run summary or the build revision could not be verified.</p>
-        )}
+        <div role="status" aria-atomic="true">
+          <p className="status-label">{status}</p>
+          {view === 'missing' && <p>No reviewed run is attached to this build.</p>}
+          {view === 'unavailable' && (
+            <p>The run summary or the build revision could not be verified.</p>
+          )}
+        </div>
         {summary && typeof view === 'object' && (
           <>
             <p>Foundation quality · {summary.runner}</p>

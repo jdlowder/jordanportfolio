@@ -93,7 +93,7 @@ test('offline with no saved copy reports unavailability without showing records'
   }
 });
 
-for (const { title, cached, httpStatus } of [
+for (const { title, cached, httpStatus, oversized } of [
   {
     title: 'a stalled network body recovers at the deadline with a saved copy @critical @fault',
     cached: true,
@@ -108,6 +108,13 @@ for (const { title, cached, httpStatus } of [
     title: 'an unfinished HTTP error closes immediately and shows the saved copy @fault',
     cached: true,
     httpStatus: 503,
+  },
+  {
+    title:
+      'an oversized UTF-8 stream closes before the deadline and shows the saved copy @critical @fault',
+    cached: true,
+    httpStatus: 200,
+    oversized: true,
   },
 ]) {
   test(title, async ({ page }) => {
@@ -131,7 +138,9 @@ for (const { title, cached, httpStatus } of [
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
         });
-        response.write('{"version":1,"resources":[');
+        response.write(
+          oversized ? `{"padding":"${'é'.repeat(25_000)}` : '{"version":1,"resources":[',
+        );
       };
     });
     const listening = once(server, 'listening');
@@ -157,7 +166,7 @@ for (const { title, cached, httpStatus } of [
       beginBody();
       expect((await headers).status()).toBe(httpStatus);
 
-      if (httpStatus === 200) {
+      if (httpStatus === 200 && !oversized) {
         await page.clock.runFor(4999);
         await expect(status).toHaveText('Refreshing resources…');
         await expect(rows(page)).toHaveCount(0);

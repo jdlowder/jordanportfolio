@@ -1,0 +1,81 @@
+name: Review execution evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: Full commit SHA approved for this aggregate evidence run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reviewed-evidence-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    if: ${{ github.repository == 'jdlowder/jordanportfolio' && github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_EVIDENCE_DIR: ${{ format('.cache/evidence-{0}-{1}', github.run_id, github.run_attempt) }}
+      EVIDENCE_APPROVED_REVISION: ${{ inputs.approved_revision }}
+      EVIDENCE_EXPECT_CRITICAL: 'true'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check the approved revision
+        id: evidence_start
+        shell: bash
+        run: |
+          test "$(git rev-parse --verify HEAD)" = "$GITHUB_SHA"
+          test "$EVIDENCE_APPROVED_REVISION" = "$GITHUB_SHA"
+          node -e 'const { mkdirSync } = require("node:fs"); mkdirSync(".cache", { recursive: true }); mkdirSync(process.env.PLAYWRIGHT_EVIDENCE_DIR); console.log("EVIDENCE_STARTED_AT=" + new Date().toISOString())' >> "$GITHUB_ENV"
+      - name: Pin npm
+        run: npm install --global npm@11.17.0 --ignore-scripts
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Check source
+        run: npm run check
+      - name: Install pinned browser engines
+        run: npm exec -- playwright install --with-deps chromium firefox webkit
+      - name: Test the production preview
+        id: chromium_checks
+        run: npm run test:e2e
+      - name: Run the critical matrix
+        id: critical_checks
+        run: npm run test:critical
+      - name: Prepare the aggregate summary
+        id: prepare
+        if: ${{ !cancelled() && steps.evidence_start.outcome == 'success' }}
+        env:
+          EVIDENCE_CHROMIUM_STEP: ${{ steps.chromium_checks.outcome }}
+          EVIDENCE_CRITICAL_STEP: ${{ steps.critical_checks.outcome }}
+        run: node scripts/prepare-reviewed-evidence.mjs
+      - name: Retain only the aggregate summary
+        id: upload
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.PLAYWRIGHT_EVIDENCE_DIR }}/candidate-reviewed-evidence.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+      - name: Check that the summary upload returned an artifact ID
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          EVIDENCE_ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        shell: bash
+        run: test -n "$EVIDENCE_ARTIFACT_ID"

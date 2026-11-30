@@ -54,7 +54,7 @@ test('applied calendar dates include both ends and restore the same report throu
   await expect(page).toHaveURL(`${route}?through=2028-02-29`);
   await expect(page.getByRole('heading', { name: 'Report results' })).toBeFocused();
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['3', '35', '44']);
-  await expect(historyStatus).toBeEmpty();
+  await expect(historyStatus).toHaveText('3 sessions · 35 of 44 seats filled.');
   await download(page).focus();
   await page.goBack();
   await expect(page).toHaveURL(leapDay);
@@ -70,34 +70,44 @@ test('applied calendar dates include both ends and restore the same report throu
   await expect(historyStatus).toBeEmpty();
 });
 
-test('applying and reapplying dates focuses the current result summary @critical', async ({
+test('applying dates focuses results and announces even identical totals @critical', async ({
   page,
 }) => {
   await page.goto(route);
   const heading = page.getByRole('heading', { name: 'Report results', exact: true });
-  const readSummaryAtFocus = await heading.evaluateHandle((element) => {
-    const summaries: string[] = [];
-    element.addEventListener('focus', () => {
-      const description = element.getAttribute('aria-describedby');
-      summaries.push(description ? (document.getElementById(description)?.textContent ?? '') : '');
-    });
-    return summaries;
-  });
+  const status = page.getByRole('status');
+  await expect(status).toBeEmpty();
   await startDate(page).fill('2028-02-29');
   await endDate(page).fill('2028-02-29');
   await apply(page).press('Enter');
   await expect(page).toHaveURL(leapDay);
   await expect(heading).toBeFocused();
-  await expect(heading).toHaveAccessibleDescription('2 sessions · 27 of 32 seats filled.');
+  await expect(status).toHaveText('2 sessions · 27 of 32 seats filled.');
   await apply(page).press('Enter');
   await expect(heading).toBeFocused();
-  expect(await readSummaryAtFocus.jsonValue()).toEqual([
-    '2 sessions · 27 of 32 seats filled.',
-    '2 sessions · 27 of 32 seats filled.',
-  ]);
-  await readSummaryAtFocus.dispose();
+  await expect(status).toHaveText('Report results. 2 sessions · 27 of 32 seats filled.');
+  await apply(page).press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(status).toHaveText('2 sessions · 27 of 32 seats filled.');
+  await startDate(page).fill('2028-03-02');
+  await endDate(page).fill('2028-03-02');
+  await apply(page).press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(status).toHaveText('No sessions in this range.');
+  await page.goBack();
+  await expect(page).toHaveURL(leapDay);
   await page.goBack();
   await expect(page).toHaveURL(route);
+
+  await startDate(page).fill('2028-03-01');
+  await endDate(page).fill('2028-03-01');
+  await apply(page).press('Enter');
+  await expect(status).toHaveText('1 session · 6 of 10 seats filled.');
+  await endDate(page).fill('2028-03-02');
+  await apply(page).press('Enter');
+  await expect(page).toHaveURL(`${route}?from=2028-03-01&through=2028-03-02`);
+  await expect(heading).toBeFocused();
+  await expect(status).toHaveText('Report results. 1 session · 6 of 10 seats filled.');
 });
 
 test('invalid date drafts keep the applied rows and reset restores the published date window', async ({
@@ -118,9 +128,7 @@ test('invalid date drafts keep the applied rows and reset restores the published
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['6', '50', '74']);
   await reset(page).press('Enter');
   await expect(page.getByRole('heading', { name: 'Report results' })).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Report results' })).toHaveAccessibleDescription(
-    '6 sessions · 50 of 74 seats filled.',
-  );
+  await expect(page.getByRole('status')).toHaveText('6 sessions · 50 of 74 seats filled.');
   await expect(startDate(page)).toHaveValue('2028-02-28');
   await expect(endDate(page)).toHaveValue('2028-03-03');
   await expect(endDate(page)).not.toHaveAttribute('aria-invalid');
@@ -160,9 +168,7 @@ test('a day with no sessions has an explicit empty result and a header-only CSV'
   page,
 }, testInfo) => {
   await page.goto(`${route}?from=2028-03-02&through=2028-03-02`);
-  await expect(page.getByRole('heading', { name: 'Report results' })).toHaveAccessibleDescription(
-    'No sessions in this range.',
-  );
+  await expect(page.getByRole('status')).toBeEmpty();
   await expect(table(page)).toHaveCount(0);
   const pending = page.waitForEvent('download');
   await download(page).click();
@@ -174,6 +180,54 @@ test('a day with no sessions has an explicit empty result and a header-only CSV'
   await expect(page).toHaveURL(route);
   await expect(startDate(page)).toHaveValue('2028-02-28');
   await expect(track(page, 'All tracks').getByRole('cell')).toHaveText(['6', '50', '74']);
+});
+
+test('the seat fill comparison follows applied groups and distinguishes zero from an empty report @critical', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto(leapDay);
+  const disclosure = page.getByText('Compare seat fill by track', { exact: true });
+  const list = page.getByRole('list', { name: 'Seat fill by track' });
+  const items = list.getByRole('listitem');
+  await expect(list).toBeHidden();
+  await disclosure.press('Enter');
+  await expect(disclosure).toBeFocused();
+  await expect(items).toHaveText([
+    /Accessibility review\s*15 of 20 seats filled · 75%/,
+    /Browser testing\s*12 of 12 seats filled · 100%/,
+  ]);
+  const barFill = (countText: string) =>
+    items
+      .filter({ hasText: countText })
+      .locator('[aria-hidden="true"]')
+      .evaluate(
+        (bar) => (bar.firstElementChild?.getBoundingClientRect().width ?? NaN) / bar.clientWidth,
+      );
+  expect(await barFill('15 of 20 seats filled')).toBeCloseTo(0.75, 2);
+  expect(await barFill('12 of 12 seats filled')).toBeCloseTo(1, 2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await startDate(page).fill('2028-03-03');
+  await endDate(page).fill('2028-03-03');
+  await expect(list.getByText('15 of 20 seats filled · 75%')).toBeVisible();
+  await apply(page).press('Enter');
+  await expect(items).toHaveText([
+    /Accessibility review\s*9 of 12 seats filled · 75%/,
+    /Data validation\s*0 of 8 seats filled · 0%/,
+  ]);
+  expect(await barFill('0 of 8 seats filled')).toBe(0);
+  await expect(track(page, 'Data validation').getByRole('cell')).toHaveText(['1', '0', '8']);
+
+  await startDate(page).fill('2028-03-02');
+  await endDate(page).fill('2028-03-02');
+  await apply(page).press('Enter');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByText('No tracks to compare for the applied dates.')).toBeVisible();
+  await disclosure.focus();
+  await page.goBack();
+  await expect(disclosure).toBeFocused();
+  await expect(list.getByText('0 of 8 seats filled · 0%')).toBeVisible();
 });
 
 test('the narrow dark report keeps overflow inside its named keyboard-scrollable table', async ({
@@ -209,5 +263,7 @@ test('the narrow dark attendance report passes the full-page accessibility scan 
   await expect(
     page.getByText('6 sessions · 50 of 74 seats filled.', { exact: true }),
   ).toBeVisible();
+  await page.getByText('Compare seat fill by track', { exact: true }).press('Enter');
+  await expect(page.getByRole('list', { name: 'Seat fill by track' })).toBeVisible();
   expect((await scanAccessibility(page)).violations).toEqual([]);
 });

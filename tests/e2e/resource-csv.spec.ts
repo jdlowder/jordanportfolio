@@ -573,6 +573,65 @@ test('FILE-24 dropping a text link keeps the current preview and URL', async ({ 
   await expect(page.getByRole('link', { name: 'Download preview CSV' })).toBeVisible();
 });
 
+test('FILE-25 library export releases old download URLs on filter and route changes @critical', async ({
+  page,
+}, testInfo) => {
+  await page.goto(`${library}?category=API`);
+  const exportLink = page.getByRole('link', { name: 'Export matching resources' });
+
+  async function exportAddress() {
+    await expect(exportLink).toHaveAttribute('href', /^blob:/);
+    const href = await exportLink.getAttribute('href');
+    if (!href?.startsWith('blob:')) throw new Error('Expected a browser Blob URL.');
+    return href;
+  }
+
+  function readBlob(url: string) {
+    return page.evaluate(
+      (href) =>
+        fetch(href).then(
+          (response) => response.text(),
+          () => null,
+        ),
+      url,
+    );
+  }
+
+  const initialAddress = await exportAddress();
+  const initialBytes =
+    quotedHeader +
+    '"R-001","API response checks","API","30"\r\n' +
+    '"R-004","API authentication","API","45"\r\n' +
+    '"R-007","API error recovery","API","20"\r\n' +
+    '"R-010","Contract validation","API","60"\r\n';
+  expect(await readBlob(initialAddress)).toBe(initialBytes);
+  const download = await saveDownload(page, 'Export matching resources', testInfo);
+  expect(download.text).toBe(initialBytes);
+
+  await page.getByLabel('Category', { exact: true }).selectOption('Accessibility');
+  await expect(exportLink).toHaveAttribute('href', initialAddress);
+  await page.getByRole('button', { name: 'Apply filters' }).press('Enter');
+  await expect(page).toHaveURL(`${library}?category=Accessibility`);
+  await expect(exportLink).not.toHaveAttribute('href', initialAddress);
+  const replacementAddress = await exportAddress();
+  expect(await readBlob(replacementAddress)).toBe(
+    quotedHeader +
+      '"R-002","Accessible forms","Accessibility","45"\r\n' +
+      '"R-005","Keyboard navigation","Accessibility","20"\r\n' +
+      '"R-008","Accessible tables","Accessibility","30"\r\n' +
+      '"R-011","Focus management","Accessibility","45"\r\n',
+  );
+  expect(await readBlob(initialAddress)).toBeNull();
+
+  const visitedAt = await page.evaluate(() => performance.timeOrigin);
+  await page.getByRole('link', { name: 'Preview a CSV file' }).press('Enter');
+  await expect(page).toHaveURL(csvRoute);
+  await expect(input(page)).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(visitedAt);
+  await expect.poll(() => readBlob(replacementAddress)).toBeNull();
+  expect(await readFile(download.destination, 'utf8')).toBe(initialBytes);
+});
+
 for (const state of ['initial', 'ready', 'empty', 'rejected'] as const) {
   for (const theme of ['Light', 'Dark'] as const) {
     test(`FILE-AXE ${state} / ${theme} / ${theme === 'Dark' ? 375 : 1440}px @a11y`, async ({

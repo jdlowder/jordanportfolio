@@ -74,10 +74,16 @@ test('a stale same-origin tab preserves its draft until it checks the newer save
   await second.goto(path);
   await expect(kit(second, 'Audio kit')).toBeChecked();
   await kit(second, 'Network kit').check();
+  await kit(second, 'Network kit').focus();
 
   await kit(page, 'Display kit').check();
   await save(page).press('Enter');
   await expect(saved(page).getByRole('listitem')).toHaveText(['Audio kit', 'Display kit']);
+  await expect(second.getByRole('status')).toHaveText(
+    'The saved kit list changed in another tab. Check the latest save.',
+  );
+  await expect(kit(second, 'Network kit')).toBeFocused();
+  await expect(saved(second).getByRole('listitem')).toHaveText(['Audio kit']);
   await save(second).press('Enter');
   await expect(second.getByRole('alert')).toContainText('The saved kit list changed.');
   await expect(kit(second, 'Network kit')).toBeChecked();
@@ -93,6 +99,36 @@ test('a stale same-origin tab preserves its draft until it checks the newer save
   await expect(saved(second).getByRole('listitem')).toHaveText(['Audio kit', 'Network kit']);
   await page.reload();
   await expect(saved(page).getByRole('listitem')).toHaveText(['Audio kit', 'Network kit']);
+});
+
+test('another tab can check a reset notification while keeping its unsaved draft @critical', async ({
+  page,
+  context,
+}) => {
+  await page.goto(path);
+  await kit(page, 'Audio kit').check();
+  await save(page).press('Enter');
+  await expect(saved(page).getByRole('listitem')).toHaveText(['Audio kit']);
+
+  const second = await context.newPage();
+  await second.goto(path);
+  await expect(kit(second, 'Audio kit')).toBeChecked();
+  await kit(second, 'Network kit').check();
+  const reset = page.getByRole('button', { name: 'Reset exercise' });
+  await reset.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Saved kit list cleared.');
+  await expect(second.getByRole('status')).toHaveText(
+    'The saved kit list changed in another tab. Check the latest save.',
+  );
+  await expect(saved(second).getByRole('listitem')).toHaveText(['Audio kit']);
+  await second.getByRole('button', { name: 'Check latest save' }).press('Enter');
+  await expect(saved(second)).toContainText('No saved selection to show.');
+  await expect(second.getByRole('status')).toHaveText(
+    'Latest saved list checked. Your selection is unchanged.',
+  );
+  await expect(kit(second, 'Audio kit')).toBeChecked();
+  await expect(kit(second, 'Network kit')).toBeChecked();
+  await expect(save(second)).toBeFocused();
 });
 
 test('a stale reset cannot delete a list saved in another tab @critical', async ({
@@ -118,6 +154,65 @@ test('a stale reset cannot delete a list saved in another tab @critical', async 
   await expect(saved(page)).toContainText('No saved selection to show.');
   await second.reload();
   await expect(saved(second)).toContainText('No saved selection to show.');
+});
+
+test('a changed save still notifies another editor after the writer leaves the route @fault', async ({
+  page,
+  context,
+}) => {
+  const reader = await context.newPage();
+  await Promise.all([page.goto(path), reader.goto(path)]);
+  await expect(save(reader)).toBeEnabled();
+
+  let release = () => {};
+  let committed = () => {};
+  const holdCompletion = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const commitObserved = new Promise<void>((resolve) => {
+    committed = resolve;
+  });
+  await page.exposeFunction('holdKitCompletion', async () => {
+    committed();
+    await holdCompletion;
+  });
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    const setComplete = Object.getOwnPropertyDescriptor(
+      IDBTransaction.prototype,
+      'oncomplete',
+    )?.set;
+    const gate = 'holdKitCompletion' in window ? window.holdKitCompletion : null;
+    if (!setComplete || typeof gate !== 'function') throw new Error('Missing commit test gate.');
+    IDBDatabase.prototype.transaction = function (...args) {
+      const current = transaction.apply(this, args);
+      if (args[1] !== 'readwrite') return current;
+      IDBDatabase.prototype.transaction = transaction;
+      Object.defineProperty(current, 'oncomplete', {
+        set(handler: (event: Event) => void) {
+          setComplete.call(current, (event: Event) => {
+            void Promise.resolve(gate()).then(() => handler.call(current, event));
+          });
+        },
+      });
+      return current;
+    };
+  });
+
+  try {
+    await kit(page, 'Audio kit').check();
+    await save(page).press('Enter');
+    await commitObserved;
+    await expect(reader.getByRole('button', { name: 'Check latest save' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Back to the playground' }).press('Enter');
+    await expect(page).toHaveURL('/lab?area=browser#area-detail');
+    release();
+    await reader.getByRole('button', { name: 'Check latest save' }).press('Enter');
+    await expect(saved(reader).getByRole('listitem')).toHaveText(['Audio kit']);
+    await expect(kit(reader, 'Audio kit')).not.toBeChecked();
+  } finally {
+    release();
+  }
 });
 
 test('competing saves from the same initial snapshot commit only one list', async ({

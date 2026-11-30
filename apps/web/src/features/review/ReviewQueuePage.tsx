@@ -36,6 +36,11 @@ export function ReviewQueuePage() {
   const [open, setOpen] = useState<{ id: RecordId; index: number } | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
+  function announce(message: string, repeat: string) {
+    // Live regions can suppress identical consecutive text.
+    setAnnouncement((previous) => (previous === message ? repeat : message));
+  }
+
   return (
     <section className="form-exercise review-queue-exercise" aria-labelledby="page-heading">
       <Link className="text-link" to={catalogAreaReturnPath('interactive')}>
@@ -55,7 +60,7 @@ export function ReviewQueuePage() {
           onClick={(event) => {
             setStatuses(initial);
             setOpen(null);
-            setAnnouncement('Review queue reset.');
+            announce('Review queue reset.', 'Review queue reset to its original statuses.');
             event.currentTarget.focus();
           }}
         >
@@ -77,7 +82,7 @@ export function ReviewQueuePage() {
               onClose={() => setOpen((previous) => (previous?.id === id ? null : previous))}
               onChoose={(status) => {
                 setStatuses((previous) => ({ ...previous, [id]: status }));
-                setAnnouncement(`${title}: ${status}.`);
+                announce(`${title}: ${status}.`, `${title}: ${status}. Status unchanged.`);
               }}
             />
           </article>

@@ -27,10 +27,40 @@ export function ReviewActions({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<Array<HTMLButtonElement | null>>([]);
+  const restoreTrigger = useRef(false);
   const expanded = openAt !== null;
 
   useLayoutEffect(() => {
-    if (openAt !== null) items.current[openAt]?.focus();
+    if (openAt !== null) {
+      items.current[openAt]?.focus();
+      return;
+    }
+    if (!restoreTrigger.current || !trigger.current) return;
+    const button = trigger.current;
+    restoreTrigger.current = false;
+
+    // Let the collapsed accessibility state reach the browser before returning focus.
+    const interaction = new AbortController();
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body) button.focus();
+        cancel();
+      });
+    });
+    function cancel() {
+      window.cancelAnimationFrame(frame);
+      interaction.abort();
+    }
+    function continueTab(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Tab') return;
+      // Native Tab needs the original trigger as its starting point if focus has fallen to body.
+      if (document.activeElement === document.body) button.focus();
+      cancel();
+    }
+    const listener = { capture: true, signal: interaction.signal };
+    document.addEventListener('pointerdown', cancel, listener);
+    document.addEventListener('keydown', continueTab, listener);
+    return cancel;
   }, [openAt]);
 
   useEffect(() => {
@@ -43,15 +73,20 @@ export function ReviewActions({
   }, [expanded, onClose]);
 
   function closeToTrigger() {
-    trigger.current?.focus();
+    restoreTrigger.current = true;
     onClose();
   }
 
   function handleMenuKeys(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      if (event.key === 'Escape') event.preventDefault();
-      // Continue ordinary Tab navigation relative to the trigger.
+    if (event.key === 'Escape') {
+      event.preventDefault();
       closeToTrigger();
+      return;
+    }
+    if (event.key === 'Tab') {
+      // Continue ordinary Tab navigation relative to the trigger.
+      trigger.current?.focus();
+      onClose();
       return;
     }
 

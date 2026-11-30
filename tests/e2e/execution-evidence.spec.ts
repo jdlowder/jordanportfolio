@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { scanAccessibility } from '../fixtures/accessibility';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -87,7 +89,7 @@ test('two matching stale sidecars cannot claim a pass for a different document r
   await provideEvidence(page, fixture, { documentRevision: otherRevision });
   await page.goto('/lab');
   const panel = evidencePanel(page);
-  await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+  await expect(panel.getByRole('status')).toContainText('Public results unavailable');
   await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
 });
 
@@ -111,13 +113,16 @@ test('an open evidence panel expires at the age boundary without losing provenan
   await page.goto('/lab');
   const panel = evidencePanel(page);
   await expect(panel.getByRole('status')).toHaveText('Checks passed');
+  const run = panel.getByRole('link', { name: 'View GitHub Actions run' });
+  await run.focus();
   await page.clock.runFor(999);
   await expect(panel.getByRole('status')).toHaveText('Checks passed');
 
   await page.clock.runFor(1);
   await expect(panel.getByRole('status')).toHaveText('Run results are out of date');
   await expect(panel.getByText('24 passed · 0 failed · 0 flaky · 0 skipped')).toBeVisible();
-  await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveAttribute(
+  await expect(run).toBeFocused();
+  await expect(run).toHaveAttribute(
     'href',
     'https://github.com/synthetic-owner/example-portfolio/actions/runs/12345/attempts/2',
   );
@@ -214,7 +219,7 @@ test('an incomplete matrix is unavailable even when every reported case passed @
   });
   await page.goto('/lab');
   const panel = evidencePanel(page);
-  await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+  await expect(panel.getByRole('status')).toContainText('Public results unavailable');
   await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
 });
 
@@ -223,9 +228,12 @@ test('missing release provenance leaves a valid summary unavailable', async ({ p
   await page.route('**/release.json', (route) => route.fulfill({ status: 404 }));
   await page.goto('/lab');
   const panel = evidencePanel(page);
-  await expect(
-    panel.getByText('The run summary or the build revision could not be verified.'),
-  ).toBeVisible();
+  const status = panel.getByRole('status');
+  await expect(status).toHaveAttribute('aria-atomic', 'true');
+  await expect(status.getByText('Public results unavailable', { exact: true })).toBeVisible();
+  await expect(status).toContainText(
+    'The run summary or the build revision could not be verified.',
+  );
   await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
 });
 
@@ -267,7 +275,7 @@ test('a slow summary and stalled revision share one evidence deadline @critical 
       if (request.url().endsWith('/release.json')) releaseCanceled = true;
     });
     await page.clock.runFor(1);
-    await expect(panel.getByRole('status')).toHaveText('Public results unavailable');
+    await expect(panel.getByRole('status')).toContainText('Public results unavailable');
     await expect.poll(() => releaseCanceled).toBe(true);
     await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Start with Input essentials' })).toBeEnabled();
@@ -276,6 +284,64 @@ test('a slow summary and stalled revision share one evidence deadline @critical 
     respondToRelease();
   }
 });
+
+for (const file of ['reviewed-evidence.json', 'release.json'] as const) {
+  test(`${file} closes an unfinished response at its byte limit @critical @fault`, async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date(observedAt.valueOf() - 60_000) });
+    await page.clock.pauseAt(observedAt);
+    if (file === 'release.json') {
+      await page.route('**/reviewed-evidence.json', (route) => route.fulfill({ json: fixture }));
+    }
+    let releaseRequests = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/release.json') releaseRequests += 1;
+    });
+
+    // One more byte finishes a split UTF-8 character without bringing the body to EOF.
+    const payload = Buffer.from(`"${'é'.repeat(6000)}`, 'utf8');
+    let closed = false;
+    let sendOverflow: (() => void) | undefined;
+    const server = createServer((_request, response) => {
+      response.once('close', () => {
+        closed = true;
+      });
+      response.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      });
+      response.write(payload.subarray(0, 12000));
+      sendOverflow = () => response.write(payload.subarray(12000));
+    });
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing loopback test port.');
+      await page.route(`**/${file}`, (route) =>
+        route.continue({ url: `http://127.0.0.1:${address.port}/${file}` }),
+      );
+      await page.goto('/lab');
+      await expect.poll(() => typeof sendOverflow).toBe('function');
+      const panel = evidencePanel(page);
+      await expect(panel.getByRole('status')).toHaveText('Checking for public results…');
+      expect(closed).toBe(false);
+      sendOverflow?.();
+      await expect(panel.getByRole('status')).toContainText('Public results unavailable');
+      await expect.poll(() => closed).toBe(true);
+      await expect(panel.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Start with Input essentials' })).toBeEnabled();
+      expect(releaseRequests).toBe(file === 'release.json' ? 1 : 0);
+    } finally {
+      const stopped = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+    }
+  });
+}
 
 test('reviewed evidence remains readable at a 320px dark viewport @a11y', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });

@@ -3,7 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium, expect } from '@playwright/test';
-import { offlineGuidePath, pageRoutes } from '../apps/web/src/content/page-routes.ts';
+import {
+  offlineGuidePath,
+  pageRoutes,
+  playgroundEvidenceHeadingId,
+} from '../apps/web/src/content/page-routes.ts';
 import { parseResources } from '../apps/web/src/features/resources/resource-model.ts';
 import {
   parseReviewedEvidence,
@@ -83,7 +87,12 @@ async function checkBuild(page, site, files) {
     expect(response.status()).toBe(200);
     const html = await response.text();
     const metadata = await page.evaluate((source) => {
-      const { head } = new globalThis.DOMParser().parseFromString(source, 'text/html');
+      const document = new globalThis.DOMParser().parseFromString(source, 'text/html');
+      const { head } = document;
+      const revisionsIn = (scope) =>
+        [...scope.querySelectorAll('meta[name="jl-release-revision" i]')].map((tag) =>
+          tag.getAttribute('content'),
+        );
       return {
         titles: [...head.querySelectorAll('title')].map((tag) => tag.textContent),
         descriptions: [...head.querySelectorAll('meta[name="description" i]')].map((tag) =>
@@ -92,16 +101,18 @@ async function checkBuild(page, site, files) {
         robots: [...head.querySelectorAll('meta[name="robots" i]')].map((tag) =>
           tag.getAttribute('content'),
         ),
+        revisions: revisionsIn(head),
+        documentRevisions: revisionsIn(document),
       };
     }, html);
+    const revisions = expectedRevision !== undefined && file !== guide ? [expectedRevision] : [];
     expect(metadata, `Unscripted metadata for ${file}`).toEqual({
       titles: [title],
       descriptions: [description],
       robots: ['noindex, nofollow'],
+      revisions,
+      documentRevisions: revisions,
     });
-    if (expectedRevision !== undefined && file !== guide) {
-      expect(html).toContain(`<meta name="jl-release-revision" content="${expectedRevision}" />`);
-    }
   }
   for (const { path, title, description } of Object.values(pageRoutes)) {
     if (path !== '/') {
@@ -185,6 +196,20 @@ async function checkBuild(page, site, files) {
   await expect(caseHeading).toBeFocused();
   await page.reload();
   await expect(page).toHaveURL(url(`${caseStudyPath}/`));
+  await expect(caseHeading).toBeVisible();
+  await page.getByRole('link', { name: 'View execution evidence', exact: true }).press('Enter');
+  const evidencePath = pageRoutes.playground.path.slice(1);
+  const evidenceHeading = page.getByRole('heading', { name: 'Current test coverage', exact: true });
+  await expect(page).toHaveURL(url(`${evidencePath}#${playgroundEvidenceHeadingId}`));
+  await expect(evidenceHeading).toBeFocused();
+  await page.goBack();
+  await expect(caseHeading).toBeFocused();
+  await page.goForward();
+  await expect(evidenceHeading).toBeFocused();
+  await page.reload();
+  await expect(page).toHaveURL(url(`${evidencePath}/#${playgroundEvidenceHeadingId}`));
+  await expect(evidenceHeading).toBeFocused();
+  await page.goBack();
   await expect(caseHeading).toBeVisible();
   await page.getByRole('link', { name: 'Back to project overview', exact: true }).press('Enter');
   const projectHeading = page.getByRole('heading', {
@@ -350,15 +375,14 @@ async function checkBuild(page, site, files) {
   const attendanceUrl = url(`${attendanceRoute}?from=2028-02-29&through=2028-02-29`);
   await page.goto(attendanceUrl);
   await expect(page.getByRole('heading', { name: 'Workshop attendance' })).toBeVisible();
-  const attendanceResults = page.getByRole('heading', { name: 'Report results', exact: true });
-  await expect(attendanceResults).toHaveAccessibleDescription(
-    '2 sessions · 27 of 32 seats filled.',
-  );
+  const attendanceResults = page.getByRole('region', { name: 'Report results', exact: true });
+  const leapDayTotal = attendanceResults.getByText('2 sessions · 27 of 32 seats filled.', {
+    exact: true,
+  });
+  await expect(leapDayTotal).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL(attendanceUrl);
-  await expect(attendanceResults).toHaveAccessibleDescription(
-    '2 sessions · 27 of 32 seats filled.',
-  );
+  await expect(leapDayTotal).toBeVisible();
 
   const missingAsset = await page.request.get(url('assets/nonexistent.js'));
   expect(missingAsset.status()).toBe(404);

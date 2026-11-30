@@ -1,6 +1,7 @@
 export type PageMetadata = { title: string; description: string };
 
 export const portfolioProjectHeadingId = 'project-heading';
+export const playgroundEvidenceHeadingId = 'evidence-heading';
 
 export const pageRoutes = {
   portfolio: {

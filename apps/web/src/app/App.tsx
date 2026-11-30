@@ -8,6 +8,7 @@ import { catalogAreaDetailId } from '../content/playground-areas';
 import {
   notFoundPage,
   pageRoutes,
+  playgroundEvidenceHeadingId,
   portfolioMetadata,
   portfolioProjectHeadingId,
   resourceDetailRoot,
@@ -96,9 +97,11 @@ function RouteAccessibility() {
       route?.path === pageRoutes.portfolio.path &&
       (hash === `#${portfolioProjectHeadingId}` ||
         professionalFocus.some(({ link }) => link.target === hash));
-    const catalogAnchor =
-      route?.path === pageRoutes.playground.path && hash === `#${catalogAreaDetailId}`;
-    const target = portfolioAnchor || catalogAnchor ? document.getElementById(hash.slice(1)) : null;
+    const playgroundAnchor =
+      route?.path === pageRoutes.playground.path &&
+      (hash === `#${catalogAreaDetailId}` || hash === `#${playgroundEvidenceHeadingId}`);
+    const target =
+      portfolioAnchor || playgroundAnchor ? document.getElementById(hash.slice(1)) : null;
     if (target) {
       // The native fragment lookup can run before React renders the destination.
       target.focus({ preventScroll: true });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
 import { CsvDownload } from './CsvDownload';
@@ -118,7 +118,11 @@ export function WorkshopAttendancePage() {
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const pendingFocus = useRef<string | null>(null);
   const previousRange = useRef(canonical);
-  const [historyAnnouncement, setHistoryAnnouncement] = useState('');
+  // Some browser and screen-reader pairings suppress consecutive identical status text.
+  const [announcement, announce] = useReducer(
+    (previous: string, text: string) => (previous === text ? `Report results. ${text}` : text),
+    '',
+  );
   const { rows, totals, csv } = reportAttendance(range);
   const summary = totals.sessions
     ? `${totals.sessions} ${totals.sessions === 1 ? 'session' : 'sessions'} · ${totals.attended} of ${totals.seats} seats filled.`
@@ -133,20 +137,20 @@ export function WorkshopAttendancePage() {
     pendingFocus.current = null;
     const changed = previousRange.current !== canonical;
     previousRange.current = canonical;
-    // History changes the report without moving focus to the heading.
-    setHistoryAnnouncement(
-      navigationType === 'POP' && changed
-        ? `Restored ${range.from} through ${range.through}. ${summary}`
-        : '',
-    );
-    if (requested === canonical) resultHeading.current?.focus();
+    if (requested === canonical) {
+      resultHeading.current?.focus();
+      announce(summary);
+    } else if (navigationType === 'POP' && changed) {
+      // History changes the report without moving focus to the heading.
+      announce(`Restored ${range.from} through ${range.through}. ${summary}`);
+    }
   }, [canonical, locationKey, navigationType, range.from, range.through, summary]);
 
   function applyRange(next: AttendanceRange) {
     const query = writeAttendanceRange(next);
     if (query === canonical) {
-      setHistoryAnnouncement('');
       resultHeading.current?.focus();
+      announce(summary);
       return;
     }
     pendingFocus.current = query;
@@ -168,23 +172,16 @@ export function WorkshopAttendancePage() {
       </header>
       <AttendanceFilters key={canonical} range={range} onApply={applyRange} />
       <p className="sr-only" role="status">
-        {historyAnnouncement}
+        {announcement}
       </p>
       <section className="attendance-results" aria-labelledby="attendance-results">
-        <h2
-          id="attendance-results"
-          ref={resultHeading}
-          tabIndex={-1}
-          aria-describedby="attendance-summary"
-        >
+        <h2 id="attendance-results" ref={resultHeading} tabIndex={-1}>
           Report results
         </h2>
         <p>
           Applied dates <time>{range.from}</time> through <time>{range.through}</time>
         </p>
-        <p id="attendance-summary" className="attendance-summary">
-          {summary}
-        </p>
+        <p className="attendance-summary">{summary}</p>
         {rows.length > 0 && (
           <div
             className="resource-table-scroll attendance-table"
@@ -223,6 +220,31 @@ export function WorkshopAttendancePage() {
             </table>
           </div>
         )}
+        <details className="attendance-comparison">
+          <summary>Compare seat fill by track</summary>
+          {rows.length === 0 ? (
+            <p>No tracks to compare for the applied dates.</p>
+          ) : (
+            <ul role="list" aria-label="Seat fill by track">
+              {rows.map(({ track, attended, seats }) => {
+                const percent = (attended / seats) * 100;
+                return (
+                  <li key={track}>
+                    <div className="attendance-comparison-label">
+                      <strong>{track}</strong>
+                      <span>
+                        {attended} of {seats} seats filled · {Math.round(percent)}%
+                      </span>
+                    </div>
+                    <div className="attendance-comparison-track" aria-hidden="true">
+                      <span style={{ width: `${percent}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </details>
         <div className="csv-export">
           <CsvDownload
             text={csv}

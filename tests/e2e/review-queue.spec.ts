@@ -65,12 +65,30 @@ test('keyboard activation updates only the owning card and restores trigger focu
   await expect(
     menu(page, exportResults).getByRole('menuitem', { name: 'Mark reviewed' }),
   ).toBeFocused();
+  const triggerStateAtFocus = await trigger.evaluateHandle((button) => {
+    const states: Array<string | null> = [];
+    button.addEventListener('focus', () => states.push(button.getAttribute('aria-expanded')));
+    return states;
+  });
   await page.keyboard.press('Space');
   await expectStatuses(page, ['Queued', 'Reviewed', 'Queued']);
   await expect(page.getByRole('status')).toHaveText('Export results: Reviewed.');
   await expect(menu(page, exportResults)).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await expect(trigger).toBeFocused();
+
+  await trigger.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status')).toHaveText('Export results: Reviewed. Status unchanged.');
+  await expect(trigger).toBeFocused();
+
+  await trigger.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status')).toHaveText('Export results: Reviewed.');
+  await expectStatuses(page, ['Queued', 'Reviewed', 'Queued']);
+  await expect(trigger).toBeFocused();
+  expect(await triggerStateAtFocus.jsonValue()).toEqual(['false', 'false', 'false']);
+  await triggerStateAtFocus.dispose();
 });
 
 test('Escape dismisses the menu without applying the focused command', async ({ page }) => {
@@ -85,6 +103,47 @@ test('Escape dismisses the menu without applying the focused command', async ({ 
   await expect(menu(page, keyboard)).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(status(page, keyboard)).toHaveText('Status: Queued');
+});
+
+test('a focus move during menu dismissal takes precedence over returning to the trigger', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-01-01T08:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T09:00:00Z'));
+  await page.goto(path);
+  const trigger = openMenu(page, keyboard);
+  await trigger.press('ArrowDown');
+  await expect(menu(page, keyboard).getByRole('menuitem', { name: 'Mark reviewed' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu(page, keyboard)).toHaveCount(0);
+  await reset(page).focus();
+  await page.clock.runFor(40);
+  await expect(reset(page)).toBeFocused();
+  await expect(status(page, keyboard)).toHaveText('Status: Queued');
+});
+
+test('Tab still starts from the owning trigger while Escape focus restoration is pending @critical', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-01-01T08:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T09:00:00Z'));
+  await page.goto(path);
+  const trigger = openMenu(page, exportResults);
+  for (const [key, destination] of [
+    ['Tab', recovery],
+    ['Shift+Tab', keyboard],
+  ] as const) {
+    await trigger.press('ArrowDown');
+    await expect(
+      menu(page, exportResults).getByRole('menuitem', { name: 'Mark reviewed' }),
+    ).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu(page, exportResults)).toHaveCount(0);
+    await page.keyboard.press(key);
+    await expect(openMenu(page, destination)).toBeFocused();
+    await page.clock.runFor(40);
+    await expect(openMenu(page, destination)).toBeFocused();
+  }
 });
 
 test('Tab and Shift+Tab dismiss and continue in trigger order @critical', async ({ page }) => {
@@ -127,6 +186,11 @@ test('reset closes an open menu and restores the distinct original statuses', as
   await expect(menu(page, keyboard)).toBeVisible();
   await reset(page).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
+  await expectStatuses(page, ['Queued', 'Follow-up needed', 'Queued']);
+  await expect(reset(page)).toBeFocused();
+  await expect(page.getByRole('status')).toHaveText('Review queue reset.');
+  await reset(page).press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Review queue reset to its original statuses.');
   await expectStatuses(page, ['Queued', 'Follow-up needed', 'Queued']);
   await expect(reset(page)).toBeFocused();
 });

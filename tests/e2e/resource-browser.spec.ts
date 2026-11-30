@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { scanAccessibility } from '../fixtures/accessibility';
@@ -357,6 +359,81 @@ test('BROWSER-19 a preview timeout and retry leave the loaded library usable @cr
     release();
   }
 });
+
+for (const action of ['close', 'replace'] as const) {
+  test(`BROWSER-20 ${action} cancels the detached preview's active download @critical @fault`, async ({
+    page,
+  }) => {
+    await page.clock.install({ time: new Date('2026-01-01T08:00:00Z') });
+    await page.goto(`${library}?category=API`);
+    const parentRows = page.getByRole('rowheader');
+    await expect(parentRows).toHaveText(['R-001', 'R-004', 'R-007', 'R-010']);
+    const search = page.getByLabel('Search title or ID');
+    await search.fill('unapplied draft');
+    await page.clock.pauseAt(new Date('2026-01-01T09:00:00Z'));
+
+    let responseClosed = false;
+    const server = createServer((_request, response) => {
+      response.once('close', () => {
+        responseClosed = true;
+      });
+      response.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': new URL(page.url()).origin,
+      });
+      response.write('{"version":1,"resources":[');
+    });
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    await listening;
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing loopback test port.');
+      await page.route(
+        resourceFile,
+        (route) => route.continue({ url: `http://127.0.0.1:${address.port}/held-resource.json` }),
+        { times: 1 },
+      );
+      const headers = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/held-resource.json'),
+      );
+      await previewButton(page).press('Enter');
+      const held = await headers;
+      const oldFrame = held.frame();
+      expect(held.status()).toBe(200);
+      expect(new URL(oldFrame.url()).pathname).toBe(`${details}/R-001`);
+      await expect(frame(page).getByRole('status')).toHaveText('Loading resource detail…');
+      expect(responseClosed).toBe(false);
+
+      const detached = page.waitForEvent('framedetached', (candidate) => candidate === oldFrame);
+      const activePreview = page.getByTitle('Resource detail preview', { exact: true });
+      const replacement = previewButton(page, 'API authentication');
+      if (action === 'close') {
+        await page.getByRole('button', { name: 'Close preview' }).press('Enter');
+        await expect(activePreview).toHaveCount(0);
+        await expect(previewButton(page)).toBeFocused();
+      } else {
+        await replacement.press('Enter');
+        await expect(page.getByRole('heading', { name: 'Resource preview' })).toBeFocused();
+      }
+      await detached;
+      await expect.poll(() => responseClosed).toBe(true);
+
+      if (action === 'close') await replacement.press('Enter');
+      await expect(activePreview).toHaveCount(1);
+      await expect(frame(page).getByRole('definition')).toHaveText(['R-004', 'API', '45 minutes']);
+      await expect(frame(page).getByRole('checkbox', { name: 'Mark reviewed' })).not.toBeChecked();
+      await expect(parentRows).toHaveText(['R-001', 'R-004', 'R-007', 'R-010']);
+      await expect(search).toHaveValue('unapplied draft');
+      await expect(page).toHaveURL(`${library}?category=API`);
+    } finally {
+      const stopped = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await stopped;
+    }
+  });
+}
 
 test('BROWSER-15 held child request shows loading then exact real record without parent disruption @fault', async ({
   page,

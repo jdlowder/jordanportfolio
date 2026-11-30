@@ -28,6 +28,8 @@ const publicFiles = [
   guide,
   posix.join(posix.dirname(guide), 'worker.js'),
 ];
+const titleTag = /<title>[^<]*<\/title>/g;
+const descriptionTag = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/g;
 
 export function pageDocuments(rows) {
   return new Map([
@@ -42,6 +44,29 @@ export function pageDocuments(rows) {
     ]),
     ['404.html', portfolioMetadata(notFoundPage)],
   ]);
+}
+
+function escapeMarkup(value) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+export function renderPageDocument(template, { title, description }) {
+  if (
+    [...template.matchAll(titleTag)].length !== 1 ||
+    [...template.matchAll(descriptionTag)].length !== 1
+  ) {
+    throw new Error('Pages template requires one title and one description.');
+  }
+  return template
+    .replace(titleTag, () => `<title>${escapeMarkup(title)}</title>`)
+    .replace(
+      descriptionTag,
+      () => `<meta name="description" content="${escapeMarkup(description)}" />`,
+    );
 }
 
 function referencedEntryAsset(source, base, extension) {
@@ -92,14 +117,10 @@ export async function verifyPagesInventory(directory, base, expectEvidence) {
   if (!indexPath) throw new Error('Pages inventory requires the index document.');
   const rows = parseResources(JSON.parse(await readFile(source.get(resourceFixture), 'utf8')));
   const index = await readFile(indexPath);
-  const { script, stylesheet } = entryAssets(index.toString('utf8'), base);
-  const expected = [
-    ...publicFiles,
-    ...pageDocuments(rows).keys(),
-    'release.json',
-    script,
-    stylesheet,
-  ];
+  const template = index.toString('utf8');
+  const { script, stylesheet } = entryAssets(template, base);
+  const documents = pageDocuments(rows);
+  const expected = [...publicFiles, ...documents.keys(), 'release.json', script, stylesheet];
   if (expectEvidence) expected.push(reviewedEvidenceFile);
   assertInventory(files, expected);
   const snapshot = new Map([['index.html', index]]);
@@ -110,6 +131,12 @@ export async function verifyPagesInventory(directory, base, expectEvidence) {
     const original = await readFile(source.get(path));
     if (!snapshot.get(path).equals(original)) {
       throw new Error(`Pages public file differs from the checked-out source: ${path}.`);
+    }
+  }
+  for (const [path, metadata] of documents) {
+    const expectedDocument = Buffer.from(renderPageDocument(template, metadata));
+    if (!snapshot.get(path).equals(expectedDocument)) {
+      throw new Error(`Pages document differs from its expected template and metadata: ${path}.`);
     }
   }
   return snapshot;

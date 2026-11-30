@@ -63,6 +63,7 @@ export async function prepareEvidence({
   chromiumStep,
   criticalStep,
   reportsDelivered = true,
+  requireDiagnostics = true,
   startedAt,
   now,
 }) {
@@ -81,7 +82,8 @@ export async function prepareEvidence({
     full && reportedCritical && reportedCritical.startedAt < full.completedAt
       ? null
       : reportedCritical;
-  const complete = reportsDelivered && full && (!expectCritical || critical);
+  const complete =
+    (!requireDiagnostics || reportsDelivered) && full && (!expectCritical || critical);
   const summary = parseReviewedEvidence({
     version: 1,
     ...identity,
@@ -96,25 +98,45 @@ export async function prepareEvidence({
   return summary;
 }
 
-async function run() {
-  const env = process.env;
+export function evidenceRunMode(env, platform) {
   if (
-    process.platform !== 'linux' ||
+    platform !== 'linux' ||
     env.GITHUB_ACTIONS !== 'true' ||
     env.GITHUB_SERVER_URL !== 'https://github.com' ||
-    env.GITHUB_WORKFLOW !== 'Foundation quality' ||
     env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
     env.GITHUB_REF !== 'refs/heads/main' ||
     env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
     env.RUNNER_OS !== 'Linux' ||
     !env.PLAYWRIGHT_EVIDENCE_DIR ||
     !env.EVIDENCE_STARTED_AT ||
-    !['true', 'false'].includes(env.EVIDENCE_EXPECT_CRITICAL) ||
-    !['true', 'false'].includes(env.EVIDENCE_REPORTS_DELIVERED)
+    !['true', 'false'].includes(env.EVIDENCE_EXPECT_CRITICAL)
   )
-    throw new Error(
-      'Reviewed evidence preparation requires an opted-in Foundation quality run on main.',
-    );
+    return null;
+
+  if (
+    env.GITHUB_WORKFLOW === 'Foundation quality' &&
+    ['true', 'false'].includes(env.EVIDENCE_REPORTS_DELIVERED)
+  )
+    return 'foundation';
+
+  if (
+    env.GITHUB_WORKFLOW === 'Review execution evidence' &&
+    env.GITHUB_REPOSITORY === 'jdlowder/jordanportfolio' &&
+    env.GITHUB_WORKFLOW_REF ===
+      'jdlowder/jordanportfolio/.github/workflows/reviewed-evidence.yml@refs/heads/main' &&
+    env.EVIDENCE_APPROVED_REVISION === env.GITHUB_SHA &&
+    /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') &&
+    env.EVIDENCE_EXPECT_CRITICAL === 'true'
+  )
+    return 'aggregate-only';
+  return null;
+}
+
+async function run() {
+  const env = process.env;
+  const mode = evidenceRunMode(env, process.platform);
+  if (!mode)
+    throw new Error('Reviewed evidence preparation requires an authorized manual run on main.');
 
   await prepareEvidence({
     directory: env.PLAYWRIGHT_EVIDENCE_DIR,
@@ -129,6 +151,7 @@ async function run() {
     chromiumStep: env.EVIDENCE_CHROMIUM_STEP,
     criticalStep: env.EVIDENCE_CRITICAL_STEP,
     reportsDelivered: env.EVIDENCE_REPORTS_DELIVERED === 'true',
+    requireDiagnostics: mode === 'foundation',
     startedAt: env.EVIDENCE_STARTED_AT,
     now: new Date().toISOString(),
   });

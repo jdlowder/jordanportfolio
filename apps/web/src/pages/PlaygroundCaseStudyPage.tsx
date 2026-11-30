@@ -1,6 +1,10 @@
 import { ArrowLeft, ArrowUpRight, FileCheck2, Keyboard, Waypoints } from 'lucide-react';
 import { Link } from 'react-router';
-import { pageRoutes, portfolioProjectHeadingId } from '../content/page-routes';
+import {
+  pageRoutes,
+  playgroundEvidenceHeadingId,
+  portfolioProjectHeadingId,
+} from '../content/page-routes';
 import '../styles/project-case-study.css';
 
 const examples = [
@@ -85,6 +89,18 @@ export function PlaygroundCaseStudyPage() {
             observe, from the rows that survive a request race to where focus lands after a menu
             closes. Failed browser tests can retain traces, screenshots, and video for diagnosis.
           </p>
+          <p className="project-case-local-review">
+            The local competing-edit test opens two browser sessions on one synthetic review record.
+            One save advances the record version in SQLite. The other editor keeps its draft,
+            reviews the saved version, and can then retry. The test starts its own loopback API and
+            database.
+          </p>
+          <Link
+            className="text-link project-case-evidence"
+            to={{ pathname: pageRoutes.playground.path, hash: `#${playgroundEvidenceHeadingId}` }}
+          >
+            View execution evidence <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
         </div>
         <div className="project-case-commands">
           <h3>Run from a local checkout</h3>
@@ -114,6 +130,16 @@ export function PlaygroundCaseStudyPage() {
               <dt>Local shards with a merged report</dt>
               <dd>
                 <code>npm run test:e2e:sharded</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Competing edits against a local API</dt>
+              <dd>
+                <code>
+                  npm run test:review-browser{' '}
+                  <span className="project-case-command-option">-- --grep</span> "two browser
+                  contexts reconcile competing saves"
+                </code>
               </dd>
             </div>
           </dl>

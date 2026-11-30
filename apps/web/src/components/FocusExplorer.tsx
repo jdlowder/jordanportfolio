@@ -46,7 +46,19 @@ export function FocusExplorer({
             ))}
           </ol>
         </div>
-        <a className="focus-link" href={focus.link.target}>
+        <a
+          className="focus-link"
+          href={focus.link.target}
+          onFocus={({ currentTarget }) => {
+            // Keep focus visible when the previous control has already started scrolling.
+            if (currentTarget.matches(':focus-visible'))
+              currentTarget.scrollIntoView({
+                block: 'nearest',
+                inline: 'nearest',
+                behavior: 'instant',
+              });
+          }}
+        >
           {focus.link.label}
         </a>
       </div>

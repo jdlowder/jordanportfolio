@@ -17,8 +17,13 @@
 }
 
 @media print {
+  :root:has(.completed-test-plan) {
+    /* The screen theme sets an inline color scheme on the document root. */
+    color-scheme: light !important;
+    background: #fff;
+  }
+
   body:has(.completed-test-plan) {
-    color-scheme: light;
     background: #fff;
     color: #111;
   }

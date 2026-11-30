@@ -302,6 +302,47 @@ for (const [title, status, body, navigationTimeout] of [
   });
 }
 
+for (const fault of ['unrelated HTML', 'truncated HTML', 'a mismatched media type'] as const) {
+  test(`a finished HTTP 200 navigation with ${fault} reopens the saved guide @critical @fault`, async ({
+    page,
+    request,
+  }) => {
+    const server = await serveGuide(request);
+    try {
+      await page.goto(server.url);
+      await saveGuide(page);
+      await expect
+        .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL))
+        .toBe(new URL(workerPath, server.url).href);
+      const initialRequests = server.guideRequests();
+      const replacement = server.holdNext().then((transfer) => {
+        const contentType = fault === 'a mismatched media type' ? 'text/plain' : 'text/html';
+        const html =
+          fault === 'unrelated HTML'
+            ? '<!doctype html><html lang="en"><body><h1>Unrelated document</h1></body></html>'
+            : fault === 'truncated HTML'
+              ? server.liveGuide.slice(0, server.liveGuide.lastIndexOf('</body>'))
+              : server.liveGuide;
+        transfer.writeHead(200, { 'Content-Type': contentType }).end(html);
+      });
+      const [navigation] = await Promise.all([page.reload(), replacement]);
+      expect(navigation?.status()).toBe(200);
+      await expect(page.getByText('Source: Saved offline document')).toBeVisible();
+      await expect(page.getByRole('listitem')).toHaveText([
+        'Navigate the main flow using only the keyboard.',
+        'Check the focus order before opening and after closing a dialog.',
+        'Confirm that error messages identify the field and explain how to recover.',
+      ]);
+      expect(server.guideRequests()).toBe(initialRequests + 1);
+
+      await page.reload();
+      await expect(page.getByText('Source: Network document')).toBeVisible();
+    } finally {
+      await server.close();
+    }
+  });
+}
+
 test('a complete HTTP 503 remains visible when a saved guide is available @critical @fault', async ({
   page,
   request,

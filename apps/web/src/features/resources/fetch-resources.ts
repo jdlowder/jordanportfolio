@@ -1,4 +1,7 @@
+import { readBoundedJson } from '../../app/read-bounded-json';
 import { parseResources } from './resource-model';
+
+const resourceByteLimit = 50_000;
 
 export async function fetchResourceFile(
   file: string,
@@ -10,7 +13,5 @@ export async function fetchResourceFile(
 
 export async function parseResourceResponse(response: Response) {
   if (!response.ok) throw new Error('Resource request failed');
-  const text = await response.text();
-  if (text.length > 50_000) throw new Error('Resource data too large');
-  return parseResources(JSON.parse(text));
+  return parseResources(await readBoundedJson(response, resourceByteLimit));
 }

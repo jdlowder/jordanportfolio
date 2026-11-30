@@ -31,6 +31,25 @@ test('TABLE-01 real fixture loads exact first-page records and the full total @s
   await expect(page.getByRole('button', { name: 'Next page' })).toBeEnabled();
 });
 
+test('a valid UTF-8 resource document at the 50,000-byte boundary loads @critical', async ({
+  page,
+}) => {
+  const document = JSON.stringify({
+    version: 1,
+    resources: [{ id: 'R-099', title: 'Café checklist', category: 'API', minutes: 19 }],
+  });
+  const body = document.padEnd(document.length + 50_000 - Buffer.byteLength(document));
+  await page.route(resourceFile, (route) =>
+    route.fulfill({ contentType: 'application/json', body }),
+  );
+  await page.goto(library);
+  await expect(ids(page)).toHaveText(['R-099']);
+  await expect(page.getByRole('table')).toContainText('Café checklist');
+  await expect(page.getByRole('status').filter({ hasText: 'resources ·' })).toHaveText(
+    '1 resources · 19 minutes total across all matches',
+  );
+});
+
 test('TABLE-02 search and category intersect, trim case-insensitively, and reset page', async ({
   page,
 }) => {
@@ -45,6 +64,33 @@ test('TABLE-02 search and category intersect, trim case-insensitively, and reset
     '3 resources · 95 minutes total across all matches',
   );
   await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+});
+
+test('filter submission preserves keyboard focus when the applied filters change @critical', async ({
+  page,
+}) => {
+  await page.goto(library);
+  const search = page.getByRole('searchbox', { name: 'Search title or ID' });
+  const category = page.getByRole('combobox', { name: 'Category', exact: true });
+  const apply = page.getByRole('button', { name: 'Apply filters' });
+  await search.fill('accessible');
+  await search.press('Enter');
+  await expect(page).toHaveURL(`${library}?q=accessible`);
+  await expect(search).toBeFocused();
+  await expect(ids(page)).toHaveText(['R-002', 'R-008']);
+
+  await category.selectOption('API');
+  await apply.press('Enter');
+  await expect(page).toHaveURL(`${library}?q=accessible&category=API`);
+  await expect(apply).toBeFocused();
+  await expect(ids(page)).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  const reset = page.getByRole('button', { name: 'Reset library' });
+  await expect(reset).toBeFocused();
+  await page.goBack();
+  await expect(category).toHaveValue('');
+  await expect(ids(page)).toHaveText(['R-002', 'R-008']);
+  await expect(reset).toBeFocused();
 });
 
 test('TABLE-03 duration sort is numeric and tied values use ascending IDs across pages', async ({

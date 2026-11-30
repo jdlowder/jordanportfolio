@@ -41,6 +41,38 @@ test('CAPACITY-02 selection totals count exact rows and subtract deselected capa
   await expect(select(page, accessibility)).not.toBeChecked();
 });
 
+test('the native select-all control reflects mixed selection and toggles exact totals @critical', async ({
+  page,
+}) => {
+  await page.goto(path);
+  const all = page.getByRole('checkbox', { name: 'Select all sessions', exact: true });
+  await expect(all).not.toBeChecked();
+  await expect(all).toHaveJSProperty('indeterminate', false);
+  await select(page, accessibility).check();
+  await expect(all).toBeChecked({ indeterminate: true });
+  await expect(selection(page)).toHaveText('Selected sessions: 1. Total seats: 18.');
+
+  await all.press('Space');
+  await expect(all).toBeFocused();
+  await expect(all).toBeChecked();
+  for (const name of [clinic, accessibility, release])
+    await expect(select(page, name)).toBeChecked();
+  await expect(selection(page)).toHaveText('Selected sessions: 3. Total seats: 54.');
+
+  await select(page, release).uncheck();
+  await expect(all).toBeChecked({ indeterminate: true });
+  await expect(selection(page)).toHaveText('Selected sessions: 2. Total seats: 30.');
+  await all.press('Space');
+  await expect(selection(page)).toHaveText('Selected sessions: 3. Total seats: 54.');
+  await page.keyboard.press('Space');
+  await expect(all).toBeFocused();
+  await expect(all).not.toBeChecked();
+  await expect(all).toHaveJSProperty('indeterminate', false);
+  for (const name of [clinic, accessibility, release])
+    await expect(select(page, name)).not.toBeChecked();
+  await expect(selection(page)).toHaveText('Selected sessions: 0. Total seats: 0.');
+});
+
 test('CAPACITY-03 keyboard save replaces only the edited capacity and updates the committed total @critical', async ({
   page,
 }) => {

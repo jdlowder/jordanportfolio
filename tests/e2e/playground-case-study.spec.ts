@@ -64,6 +64,32 @@ test('returning from a direct case study visit resumes at the portfolio project 
   await expect(project).toBeInViewport({ ratio: 1 });
 });
 
+test('the case study links directly to the evidence heading by keyboard and preserves it on reload @critical', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(casePath);
+  await page.getByRole('link', { name: 'View execution evidence' }).press('Enter');
+  const evidence = page.getByRole('region', { name: 'Current test coverage' });
+  const heading = evidence.getByRole('heading', { name: 'Current test coverage', exact: true });
+  await expect(page).toHaveURL('/lab#evidence-heading');
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const status = evidence.getByRole('status');
+  await expect(status.getByText('Public results unavailable', { exact: true })).toBeVisible();
+  await expect(status.getByText('No reviewed run is attached to this build.')).toBeVisible();
+  await expect(evidence.getByRole('link', { name: 'View GitHub Actions run' })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(casePath);
+  await expect(page.getByRole('heading', { name: caseTitle, level: 1 })).toBeFocused();
+  await page.goForward();
+  await expect(page).toHaveURL('/lab#evidence-heading');
+  await expect(heading).toBeFocused();
+  await page.reload();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+});
+
 for (const [name, path] of [
   ['Resource packs', '/lab/network/resource-packs'],
   ['Resource CSV', '/lab/files/resource-csv'],
@@ -83,6 +109,11 @@ test('the case study fits at 320px and its catalog shortcut opens the lab', asyn
   await page.goto(casePath);
   await expect(page.getByRole('heading', { name: caseTitle })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Run from a local checkout' })).toBeVisible();
+  const localCommand =
+    'npm run test:review-browser -- --grep "two browser contexts reconcile competing saves"';
+  const command = page.getByText(localCommand, { exact: true });
+  await expect(command).toBeVisible();
+  expect(await command.textContent()).toBe(localCommand);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.getByRole('link', { name: 'Open the Playground', exact: true }).press('Enter');
   await expect(page).toHaveURL('/lab');

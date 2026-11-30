@@ -20,11 +20,13 @@ type Region = (typeof regions)[number];
 type Lookup = { pending: true; message: string } | { pending: false; message: string };
 
 const idleLookup: Lookup = { pending: false, message: '' };
+const lookupDeadlineMs = 8_000;
+const timeoutMessage = 'Location lookup timed out. Choose a region manually.';
 
 export function RegionalSchedulePage() {
   const [region, setRegion] = useState<Region>(regions[0]);
   const [lookup, setLookup] = useState<Lookup>(idleLookup);
-  const requestId = useRef(0);
+  const invalidateLocation = useRef<(() => void) | null>(null);
   const regionControl = useRef<HTMLSelectElement>(null);
   const format = new Intl.DateTimeFormat(navigator.language, {
     month: 'short',
@@ -36,21 +38,37 @@ export function RegionalSchedulePage() {
 
   useEffect(() => {
     return () => {
-      requestId.current += 1;
+      invalidateLocation.current?.();
     };
   }, []);
 
   function requestLocation() {
+    if (invalidateLocation.current) return;
     if (!navigator.geolocation) {
       setLookup({ pending: false, message: 'Location is unavailable. Choose a region manually.' });
       return;
     }
 
-    const id = ++requestId.current;
+    let active = true;
+    const expiresAt = performance.now() + lookupDeadlineMs;
+    const deadline = window.setTimeout(() => finish(timeoutMessage), lookupDeadlineMs);
+    function invalidate() {
+      active = false;
+      window.clearTimeout(deadline);
+      invalidateLocation.current = null;
+    }
+    function finish(message: string, match?: Region) {
+      if (!active) return;
+      const expired = performance.now() >= expiresAt;
+      invalidate();
+      if (!expired && match) setRegion(match);
+      setLookup({ pending: false, message: expired ? timeoutMessage : message });
+    }
+
+    invalidateLocation.current = invalidate;
     setLookup({ pending: true, message: 'Checking your location…' });
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        if (id !== requestId.current) return;
         const match = regions.find(
           ({ latitude, longitude }) =>
             coords.latitude >= latitude - 1 &&
@@ -58,32 +76,27 @@ export function RegionalSchedulePage() {
             coords.longitude >= longitude - 1 &&
             coords.longitude <= longitude + 1,
         );
-        if (!match) {
-          setLookup({
-            pending: false,
-            message: 'No practice region matches this location. Choose a region manually.',
-          });
-          return;
-        }
-        setRegion(match);
-        setLookup({ pending: false, message: `Location matched ${match.name}.` });
+        finish(
+          match
+            ? `Location matched ${match.name}.`
+            : 'No practice region matches this location. Choose a region manually.',
+          match,
+        );
       },
       (error) => {
-        if (id !== requestId.current) return;
+        if (error.code === error.TIMEOUT) return finish(timeoutMessage);
         const reason =
           error.code === error.PERMISSION_DENIED
             ? 'Location access was denied.'
-            : error.code === error.TIMEOUT
-              ? 'Location lookup timed out.'
-              : 'Location is unavailable.';
-        setLookup({ pending: false, message: `${reason} Choose a region manually.` });
+            : 'Location is unavailable.';
+        finish(`${reason} Choose a region manually.`);
       },
       { timeout: 5_000 },
     );
   }
 
   function clearLookup() {
-    requestId.current += 1;
+    invalidateLocation.current?.();
     setLookup(idleLookup);
   }
 
@@ -130,6 +143,9 @@ export function RegionalSchedulePage() {
             <button
               className="button button-primary"
               type="button"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && event.repeat) event.preventDefault();
+              }}
               onClick={lookup.pending ? clearLookup : requestLocation}
             >
               {lookup.pending ? 'Cancel location lookup' : 'Use my location'}

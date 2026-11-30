@@ -8,6 +8,7 @@ export type KitId = (typeof kitOptions)[number]['id'];
 export type KitSnapshot = KitId[] | null | 'invalid';
 
 const databaseName = `jl-portfolio:${import.meta.env.BASE_URL}:saved-kit-list`;
+export const savedKitUpdatesChannel = `${databaseName}:updates`;
 const storeName = 'lists';
 const listKey = 'workshop';
 
@@ -80,17 +81,21 @@ export function readSavedKitList(): Promise<KitSnapshot> {
   });
 }
 
+export function sameKitSnapshot(first: KitSnapshot, second: KitSnapshot): boolean {
+  return (
+    first === second ||
+    (Array.isArray(first) &&
+      Array.isArray(second) &&
+      first.length === second.length &&
+      first.every((id, index) => id === second[index]))
+  );
+}
+
 export function replaceSavedKitList(expected: KitSnapshot, next: KitId[] | null): Promise<boolean> {
   return transact('readwrite', (store, setResult) => {
     const request = store.get(listKey);
     request.onsuccess = () => {
-      const current = readSnapshot(request.result);
-      const matches =
-        current === expected ||
-        (Array.isArray(current) &&
-          Array.isArray(expected) &&
-          current.length === expected.length &&
-          current.every((id, index) => id === expected[index]));
+      const matches = sameKitSnapshot(readSnapshot(request.result), expected);
       if (matches) {
         // Queue the write while this same read-write transaction is active.
         if (next === null) store.delete(listKey);

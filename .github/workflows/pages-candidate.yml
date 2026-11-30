@@ -15,6 +15,12 @@ on:
       approved_revision:
         description: Full commit SHA approved for publication
         type: string
+      evidence_artifact_id:
+        description: Optional approved aggregate evidence artifact ID
+        type: string
+      evidence_sha256:
+        description: Lowercase SHA-256 of the reviewed candidate JSON
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       pages: read
     outputs:
@@ -71,6 +78,22 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
+      - name: Check the selected evidence artifact and run
+        id: evidence
+        env:
+          EVIDENCE_ARTIFACT_ID: ${{ inputs.evidence_artifact_id }}
+          EVIDENCE_SHA256: ${{ inputs.evidence_sha256 }}
+          EVIDENCE_READ_TOKEN: ${{ github.token }}
+        run: node scripts/check-reviewed-evidence-artifact.mjs select
+      - name: Download the approved candidate summary
+        if: steps.evidence.outputs.run_id != ''
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          artifact-ids: ${{ inputs.evidence_artifact_id }}
+          path: ${{ runner.temp }}/reviewed-pages-evidence
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.evidence.outputs.run_id }}
+          github-token: ${{ github.token }}
       - name: Pin npm
         run: npm install --global npm@11.17.0
       - name: Install locked dependencies
@@ -87,6 +110,10 @@ jobs:
         id: verify
         env:
           PAGES_LAYOUT: ${{ inputs.layout }}
+          EVIDENCE_SHA256: ${{ inputs.evidence_sha256 }}
+          EVIDENCE_RUN_ID: ${{ steps.evidence.outputs.run_id }}
+          EVIDENCE_ATTEMPT: ${{ steps.evidence.outputs.attempt }}
+          EVIDENCE_CONCLUSION: ${{ steps.evidence.outputs.conclusion }}
         shell: bash
         run: |
           candidate_head=$(git rev-parse --verify HEAD)
@@ -98,8 +125,15 @@ jobs:
             project) base="/${GITHUB_REPOSITORY#*/}/" ;;
             *) exit 1 ;;
           esac
-          npm run build:pages -- --base "$base" --revision "$GITHUB_SHA"
-          npm run test:pages -- --artifact-base "$base" --expect-revision "$GITHUB_SHA"
+          build_evidence=()
+          smoke_evidence=()
+          if [ -n "$EVIDENCE_RUN_ID" ]; then
+            node scripts/check-reviewed-evidence-artifact.mjs verify
+            build_evidence=(--evidence "$RUNNER_TEMP/reviewed-pages-evidence/candidate-reviewed-evidence.json")
+            smoke_evidence=(--expect-evidence)
+          fi
+          npm run build:pages -- --base "$base" --revision "$GITHUB_SHA" "${build_evidence[@]}"
+          npm run test:pages -- --artifact-base "$base" --expect-revision "$GITHUB_SHA" "${smoke_evidence[@]}"
           echo "pages_artifact=pages-release-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Retain verified static files
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -19,13 +19,20 @@ export function SessionCapacityPage() {
   const [draft, setDraft] = useState<CapacityDraft | null>(null);
   const [error, setError] = useState<{ message: string } | null>(null);
   const [status, setStatus] = useState('');
+  const selectAll = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnToEdit = useRef<string | null>(null);
   const editingId = draft?.id;
+  const allSelected = selected.length === sessions.length;
+  const someSelected = selected.length > 0 && !allSelected;
   const selectedCapacity = sessions
     .filter(({ id }) => selected.includes(id))
     .reduce((total, { capacity }) => total + capacity, 0);
+
+  useLayoutEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = someSelected;
+  }, [someSelected]);
 
   useLayoutEffect(() => {
     if (editingId) {
@@ -88,7 +95,20 @@ export function SessionCapacityPage() {
           <caption>Synthetic workshop sessions</caption>
           <thead>
             <tr>
-              <th scope="col">Select</th>
+              <th scope="col">
+                <label className="flex items-center gap-2">
+                  <input
+                    ref={selectAll}
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-[var(--accent)]"
+                    checked={allSelected}
+                    onChange={({ currentTarget }) => {
+                      setSelected(currentTarget.checked ? sessions.map(({ id }) => id) : []);
+                    }}
+                  />
+                  Select all sessions
+                </label>
+              </th>
               <th scope="col">Session</th>
               <th scope="col">Seats</th>
             </tr>

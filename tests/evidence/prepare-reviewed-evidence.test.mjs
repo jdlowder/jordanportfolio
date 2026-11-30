@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   candidateEvidenceFile,
+  evidenceRunMode,
   prepareEvidence,
 } from '../../scripts/prepare-reviewed-evidence.mjs';
 
@@ -153,4 +154,89 @@ test('completed tests remain visible when their review artifact was not retained
   });
   assert.equal(summary.outcome, 'infrastructure-failure');
   assert.deepEqual(summary.lanes, [lane('chromium')]);
+});
+
+test('the aggregate-only workflow still requires both complete reporter fragments', async (t) => {
+  const directory = await temporaryDirectory(t);
+  await writeFragment(directory, 'chromium');
+  await writeFragment(directory, 'critical');
+  const summary = await prepareEvidence({
+    ...input,
+    directory,
+    requireDiagnostics: false,
+    reportsDelivered: false,
+  });
+  assert.equal(summary.outcome, 'completed');
+  assert.deepEqual(summary.lanes, [
+    lane('chromium'),
+    lane('critical-chromium'),
+    lane('critical-firefox'),
+    lane('critical-webkit'),
+  ]);
+});
+
+test('aggregate-only mode still marks absent critical evidence as incomplete', async (t) => {
+  const directory = await temporaryDirectory(t);
+  await writeFragment(directory, 'chromium');
+  const summary = await prepareEvidence({
+    ...input,
+    directory,
+    criticalStep: 'skipped',
+    requireDiagnostics: false,
+    reportsDelivered: false,
+  });
+  assert.equal(summary.outcome, 'infrastructure-failure');
+  assert.deepEqual(summary.lanes, [lane('chromium')]);
+});
+
+test('only the approved hosted manual workflow enters aggregate-only evidence mode', () => {
+  const authorized = {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_SERVER_URL: 'https://github.com',
+    GITHUB_WORKFLOW: 'Review execution evidence',
+    GITHUB_WORKFLOW_REF:
+      'jdlowder/jordanportfolio/.github/workflows/reviewed-evidence.yml@refs/heads/main',
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_REPOSITORY: 'jdlowder/jordanportfolio',
+    GITHUB_SHA: identity.revision,
+    RUNNER_ENVIRONMENT: 'github-hosted',
+    RUNNER_OS: 'Linux',
+    PLAYWRIGHT_EVIDENCE_DIR: '.cache/evidence-1200-3',
+    EVIDENCE_STARTED_AT: input.startedAt,
+    EVIDENCE_EXPECT_CRITICAL: 'true',
+    EVIDENCE_APPROVED_REVISION: identity.revision,
+  };
+  assert.equal(evidenceRunMode(authorized, 'linux'), 'aggregate-only');
+  for (const forbidden of [
+    { GITHUB_REPOSITORY: 'someone-else/jordanportfolio' },
+    { GITHUB_EVENT_NAME: 'pull_request' },
+    { GITHUB_EVENT_NAME: 'push' },
+    { GITHUB_REF: 'refs/heads/topic' },
+    {
+      GITHUB_WORKFLOW_REF: authorized.GITHUB_WORKFLOW_REF.replace(
+        'reviewed-evidence.yml',
+        'quality.yml',
+      ),
+    },
+    { EVIDENCE_APPROVED_REVISION: '' },
+    { EVIDENCE_APPROVED_REVISION: 'a'.repeat(40) },
+    { GITHUB_SHA: 'short', EVIDENCE_APPROVED_REVISION: 'short' },
+    { EVIDENCE_EXPECT_CRITICAL: 'false' },
+    { RUNNER_ENVIRONMENT: 'self-hosted' },
+  ]) {
+    assert.equal(evidenceRunMode({ ...authorized, ...forbidden }, 'linux'), null);
+  }
+  assert.equal(evidenceRunMode(authorized, 'win32'), null);
+  assert.equal(
+    evidenceRunMode({ ...authorized, GITHUB_WORKFLOW: 'Foundation quality' }, 'linux'),
+    null,
+  );
+  assert.equal(
+    evidenceRunMode(
+      { ...authorized, GITHUB_WORKFLOW: 'Foundation quality', EVIDENCE_REPORTS_DELIVERED: 'false' },
+      'linux',
+    ),
+    'foundation',
+  );
 });

@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { parseReviewCollection, type ReviewRecord } from '@portfolio/shared/review-records';
+import { readBoundedJson } from '../../app/read-bounded-json';
 import { catalogAreaReturnPath } from '../../content/playground-areas';
 import { ReviewStatusEditor } from './ReviewStatusEditor';
-import { readReviewResponse, reviewDeadlineMs } from './review-response';
+import { reviewDeadlineMs } from './review-response';
 import { statusLabels } from './review-status-labels';
 import '../../styles/forms.css';
 
 type ReviewLoad =
-  { status: 'loading' } | { status: 'failed' } | { status: 'ready'; records: ReviewRecord[] };
+  | { status: 'loading' | 'failed'; records: ReviewRecord[] | null }
+  | { status: 'ready'; records: ReviewRecord[] };
 
 // Allow fully escaped titles at the API's 100-record and 80-character limits.
 const collectionByteLimit = 60_000;
 
 export function LocalReviewRecordsPage() {
-  const [load, setLoad] = useState<ReviewLoad>({ status: 'loading' });
+  const [load, setLoad] = useState<ReviewLoad>({ status: 'loading', records: null });
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<ReviewRecord | null>(null);
   const [notice, setNotice] = useState('');
@@ -32,13 +34,11 @@ export function LocalReviewRecordsPage() {
           cache: 'no-store',
         });
         if (!response.ok) throw new Error('Review records request failed.');
-        const records = parseReviewCollection(
-          await readReviewResponse(response, collectionByteLimit),
-        );
+        const records = parseReviewCollection(await readBoundedJson(response, collectionByteLimit));
         if (mounted) setLoad({ status: 'ready', records });
       } catch {
         network.abort();
-        if (mounted) setLoad({ status: 'failed' });
+        if (mounted) setLoad((current) => ({ status: 'failed', records: current.records }));
       } finally {
         window.clearTimeout(deadline);
       }
@@ -51,10 +51,18 @@ export function LocalReviewRecordsPage() {
     };
   }, [attempt]);
 
-  const records = load.status === 'ready' ? load.records : [];
+  const records = load.records ?? [];
+  const previousResultNote =
+    load.records === null
+      ? ''
+      : records.length === 0
+        ? ' The last load returned no records.'
+        : ' The last loaded records are shown. Editing is available after a successful refresh.';
   const status =
     load.status === 'loading'
-      ? 'Loading review records…'
+      ? load.records === null
+        ? 'Loading review records…'
+        : `Refreshing review records.${previousResultNote}`
       : load.status === 'failed'
         ? ''
         : records.length === 0
@@ -92,6 +100,7 @@ export function LocalReviewRecordsPage() {
         {load.status === 'failed' && (
           <p role="alert">
             Review records could not load. Check that the local API is running, then try again.
+            {previousResultNote}
           </p>
         )}
         {records.length > 0 && (
@@ -112,10 +121,12 @@ export function LocalReviewRecordsPage() {
                   type="button"
                   className="button button-secondary"
                   aria-label={`Edit status for ${record.id}`}
-                  disabled={editing !== null && editing.id !== record.id}
-                  aria-disabled={editing?.id === record.id}
+                  disabled={
+                    load.status !== 'ready' || (editing !== null && editing.id !== record.id)
+                  }
+                  aria-disabled={editing?.id === record.id || undefined}
                   onClick={(event) => {
-                    if (editing) return;
+                    if (load.status !== 'ready' || editing) return;
                     editTrigger.current = event.currentTarget;
                     setNotice('');
                     setEditing(record);
@@ -143,11 +154,11 @@ export function LocalReviewRecordsPage() {
             className="button button-primary"
             type="button"
             disabled={editing !== null}
-            aria-disabled={load.status === 'loading'}
+            aria-disabled={load.status === 'loading' || undefined}
             onClick={() => {
               if (load.status === 'loading' || editing) return;
               setNotice('');
-              setLoad({ status: 'loading' });
+              setLoad({ status: 'loading', records: load.records });
               setAttempt((value) => value + 1);
             }}
           >

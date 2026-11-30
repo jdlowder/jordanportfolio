@@ -3,6 +3,9 @@ const guideUrl = new URL('index.html', scope).href;
 const cacheName = `jl-offline-guide-v1:${scope.pathname}`;
 const navigationTimeoutMs = 8000;
 const maxGuideBytes = 32_000;
+// The standalone save control checks the same document markers before caching a copy.
+const liveGuideStart = /^<!doctype html>\s*<html lang="en" data-delivery="live">/i;
+const guideEnd = /<\/body>\s*<\/html>\s*$/i;
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
@@ -23,7 +26,11 @@ async function loadGuide(request) {
 
   try {
     const response = await fetch(request, { cache: 'no-store', signal: controller.signal });
-    if (response.body) await waitForCompleteBody(response);
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (response.ok && (response.status !== 200 || mediaType !== 'text/html' || !response.body)) {
+      throw new Error('Invalid guide response');
+    }
+    if (response.body) await waitForCompleteBody(response, response.ok);
     return response;
   } catch {
     cancel();
@@ -68,16 +75,25 @@ async function savedGuideOrRecovery() {
   );
 }
 
-async function waitForCompleteBody(response) {
+async function waitForCompleteBody(response, verifyGuide) {
   // Keep the original response and its metadata for the browser. Bound the queued body as we read.
   const reader = response.clone().body.getReader();
+  const decoder = verifyGuide ? new TextDecoder('utf-8', { fatal: true }) : null;
   let bytesRead = 0;
+  let html = '';
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) break;
       bytesRead += value.byteLength;
       if (bytesRead > maxGuideBytes) throw new Error('Guide document is too large');
+      if (decoder) html += decoder.decode(value, { stream: true });
+    }
+    if (decoder) {
+      html += decoder.decode();
+      if (!liveGuideStart.test(html) || !guideEnd.test(html)) {
+        throw new Error('Invalid guide document');
+      }
     }
   } finally {
     reader.releaseLock();

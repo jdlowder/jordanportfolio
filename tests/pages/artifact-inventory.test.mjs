@@ -7,13 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { parseResources } from '../../apps/web/src/features/resources/resource-model.ts';
 import {
   pageDocuments,
+  renderPageDocument,
   verifyPagesInventory,
   verifyPublicInventory,
 } from '../../scripts/pages-inventory.mjs';
 
 const publicSource = fileURLToPath(new URL('../../apps/web/public/', import.meta.url));
 const base = '/portfolio-check/';
-const home = `<script type="module" src="${base}assets/index-abc123.js"></script><link rel="stylesheet" href="${base}assets/index-def456.css">`;
+const template = `<title>Synthetic title</title><meta name="description" content="Synthetic description" /><script type="module" src="${base}assets/index-abc123.js"></script><link rel="stylesheet" href="${base}assets/index-def456.css">`;
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'portfolio-pages-inventory-'));
@@ -27,10 +28,10 @@ async function artifactFixture(t) {
   const rows = parseResources(
     JSON.parse(await readFile(join(directory, 'data/resources-v1.json'), 'utf8')),
   );
-  for (const relativePath of pageDocuments(rows).keys()) {
+  for (const [relativePath, metadata] of pageDocuments(rows)) {
     const path = join(directory, relativePath);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, relativePath === 'index.html' ? home : 'synthetic document');
+    await writeFile(path, renderPageDocument(template, metadata));
   }
   await mkdir(join(directory, 'assets'));
   for (const path of ['assets/index-abc123.js', 'assets/index-def456.css', 'release.json']) {
@@ -94,6 +95,28 @@ test('a known public filename cannot replace the reviewed source bytes', async (
   await assert.rejects(
     verifyPagesInventory(directory, base, false),
     /Pages public file differs.*offline-guide\/worker\.js/,
+  );
+});
+
+test('a detail page pointing at a stale script fails even when the file inventory matches', async (t) => {
+  const directory = await artifactFixture(t);
+  const detail = join(directory, 'lab/browser/resource-detail/R-001/index.html');
+  const source = await readFile(detail, 'utf8');
+  await writeFile(detail, source.replace('index-abc123.js', 'index-stale.js'));
+  await assert.rejects(
+    verifyPagesInventory(directory, base, false),
+    /Pages document differs.*lab\/browser\/resource-detail\/R-001\/index\.html/,
+  );
+});
+
+test('the home document must match the source metadata instead of supplying its own', async (t) => {
+  const directory = await artifactFixture(t);
+  const index = join(directory, 'index.html');
+  const source = await readFile(index, 'utf8');
+  await writeFile(index, source.replace(/<title>[^<]+<\/title>/, '<title>Incorrect title</title>'));
+  await assert.rejects(
+    verifyPagesInventory(directory, base, false),
+    /Pages document differs.*index\.html/,
   );
 });
 

@@ -139,6 +139,103 @@ for (const action of ['manual selection', 'reset', 'cancellation'] as const) {
   });
 }
 
+test('REGION-07 a stalled lookup times out and its late response cannot override retry @critical @fault', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let attempt = 0;
+    navigator.geolocation.getCurrentPosition = (success) => {
+      const request = ++attempt;
+      // The test controls delivery while the app uses its normal deadline and callback handlers.
+      window.addEventListener(
+        `resolve-test-position-${request}`,
+        () =>
+          success({
+            coords: {
+              latitude: request === 1 ? 51.51 : 33.45,
+              longitude: request === 1 ? -0.13 : -112.07,
+              accuracy: 1,
+              altitude: null,
+              altitudeAccuracy: null,
+              heading: null,
+              speed: null,
+              toJSON: () => ({}),
+            },
+            timestamp: Date.now(),
+            toJSON: () => ({}),
+          }),
+        { once: true },
+      );
+    };
+  });
+  await page.clock.install({ time: new Date('2026-01-01T08:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T09:00:00Z'));
+  await page.goto(path);
+  await region(page).selectOption('New York');
+  await useLocation(page).press('Enter');
+  const status = page.getByRole('status');
+  const cancel = page.getByRole('button', { name: 'Cancel location lookup' });
+  await expect(cancel).toBeFocused();
+
+  await page.clock.runFor(7999);
+  await expect(status).toHaveText('Checking your location…');
+  await page.clock.runFor(1);
+  await expect(status).toHaveText('Location lookup timed out. Choose a region manually.');
+  await expect(useLocation(page)).toBeFocused();
+  await expect(region(page)).toHaveValue('New York');
+
+  await useLocation(page).press('Enter');
+  await page.evaluate(() => window.dispatchEvent(new Event('resolve-test-position-1')));
+  await expect(status).toHaveText('Checking your location…');
+  await expect(region(page)).toHaveValue('New York');
+  await page.evaluate(() => window.dispatchEvent(new Event('resolve-test-position-2')));
+  await expect(status).toHaveText('Location matched Phoenix.');
+  await expect(region(page)).toHaveValue('Phoenix');
+  await page.clock.runFor(8000);
+  await expect(status).toHaveText('Location matched Phoenix.');
+  await expect(useLocation(page)).toBeFocused();
+});
+
+test('REGION-08 held Enter starts or cancels only one location lookup per press @critical @fault', async ({
+  page,
+}) => {
+  await page.goto(path);
+  await region(page).selectOption('New York');
+  const requests = await page.evaluateHandle(() => {
+    const state = { total: 0 };
+    navigator.geolocation.getCurrentPosition = () => {
+      state.total += 1;
+    };
+    return state;
+  });
+
+  const cancel = page.getByRole('button', { name: 'Cancel location lookup' });
+  const status = page.getByRole('status');
+  await useLocation(page).focus();
+  await page.keyboard.down('Enter');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(status).toHaveText('Checking your location…');
+  await expect(cancel).toBeFocused();
+  expect(await requests.evaluate(({ total }) => total)).toBe(1);
+
+  await page.keyboard.down('Enter');
+  await expect(useLocation(page)).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(status).toBeEmpty();
+  await expect(useLocation(page)).toBeFocused();
+  await expect(region(page)).toHaveValue('New York');
+  expect(await requests.evaluate(({ total }) => total)).toBe(1);
+
+  await useLocation(page).press('Space');
+  await expect(cancel).toBeFocused();
+  expect(await requests.evaluate(({ total }) => total)).toBe(2);
+  await requests.dispose();
+});
+
 test.describe('regional formatting', () => {
   test.use({ locale: 'en-GB', timezoneId: 'Asia/Tokyo' });
 
